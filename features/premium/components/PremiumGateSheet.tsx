@@ -13,13 +13,14 @@ type Props = {
   visible: boolean;
   feature: PremiumFeature;
   onContinue: () => void;
+  onDismiss: () => void;
 };
 
 /**
  * "What this does" explainer shown to free riders before the paywall. Not
  * dismissable: the only way out is Continue, which hands over to the paywall.
  */
-export function PremiumGateSheet({ visible, feature, onContinue }: Props) {
+export function PremiumGateSheet({ visible, feature, onContinue, onDismiss }: Props) {
   const theme = useAppTheme();
   const { t } = useTranslation();
   const copy = PREMIUM_FEATURE_COPY[feature];
@@ -28,6 +29,7 @@ export function PremiumGateSheet({ visible, feature, onContinue }: Props) {
     <Sheet
       visible={visible}
       onClose={() => {}}
+      onDismiss={onDismiss}
       dismissable={false}
       scrollable={false}
       title={t(copy.title)}

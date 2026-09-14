@@ -1,16 +1,9 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef } from 'react';
 import { InteractionManager, Platform } from 'react-native';
 
 import { PremiumGateSheet } from '@/features/premium/components/PremiumGateSheet';
 import { usePremiumGateSheetStore } from '@/features/premium/lib/premium-gate-sheet-store';
 import { track } from '@/lib/analytics';
-
-/**
- * iOS refuses to present a second native modal (the RevenueCat paywall) while
- * the RN `Modal` is still animating out — "already presenting". The slide-out
- * takes ~300 ms, so wait a little longer than that before running Continue.
- */
-const CONTINUE_DELAY_MS = Platform.OS === 'ios' ? 400 : 0;
 
 /** Single app-root host for the premium gate explainer. Mount once in the root layout. */
 export function PremiumGateSheetHost() {
@@ -20,9 +13,8 @@ export function PremiumGateSheetHost() {
   const openCount = usePremiumGateSheetStore((s) => s.openCount);
   const close = usePremiumGateSheetStore((s) => s.close);
 
-  // The callback the rider confirmed, held until the sheet has actually gone.
-  const [pending, setPending] = useState<(() => void) | null>(null);
-  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Capture synchronously before close() clears the callback from the store.
+  const pendingRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
     if (openCount === 0 || !open) {
@@ -36,40 +28,41 @@ export function PremiumGateSheetHost() {
   const onContinue = useCallback(() => {
     const { onContinue: confirmed } = usePremiumGateSheetStore.getState();
     track('premium', 'gate_explainer_continue', { feature, source });
-    // Capture before close() clears it from the store.
-    setPending(() => confirmed);
+    pendingRef.current = confirmed;
     close();
   }, [close, feature, source]);
 
-  // Run the confirmed action only once the RN Modal has dismissed.
-  useEffect(() => {
-    if (open || !pending) {
+  const runPending = useCallback(() => {
+    if (usePremiumGateSheetStore.getState().open) {
       return;
     }
-    let cancelled = false;
+    const confirmed = pendingRef.current;
+    pendingRef.current = null;
+    confirmed?.();
+  }, []);
+
+  // iOS calls Modal.onDismiss after the native slide-out completes. A fixed
+  // delay from close() can race the animation and make RevenueCat fail to show.
+  // Android has no onDismiss callback, so defer until its interactions finish.
+  useEffect(() => {
+    if (Platform.OS === 'ios' || open || !pendingRef.current) {
+      return;
+    }
+    let timer: ReturnType<typeof setTimeout> | null = null;
     const handle = InteractionManager.runAfterInteractions(() => {
-      timerRef.current = setTimeout(() => {
-        timerRef.current = null;
-        if (cancelled) {
-          return;
-        }
-        setPending(null);
-        pending();
-      }, CONTINUE_DELAY_MS);
+      timer = setTimeout(runPending, 0);
     });
     return () => {
-      cancelled = true;
       handle.cancel();
-      if (timerRef.current) {
-        clearTimeout(timerRef.current);
-        timerRef.current = null;
+      if (timer) {
+        clearTimeout(timer);
       }
     };
-  }, [open, pending]);
+  }, [open, runPending]);
 
   if (!feature) {
     return null;
   }
 
-  return <PremiumGateSheet visible={open} feature={feature} onContinue={onContinue} />;
+  return <PremiumGateSheet visible={open} feature={feature} onContinue={onContinue} onDismiss={runPending} />;
 }

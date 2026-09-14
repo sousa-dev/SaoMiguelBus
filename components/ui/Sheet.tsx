@@ -20,6 +20,8 @@ import { useAppTheme } from '@/lib/theme';
 type SheetProps = {
   visible: boolean;
   onClose: () => void;
+  /** Called after the native modal finishes dismissing (iOS). */
+  onDismiss?: () => void;
   title?: string;
   children: ReactNode;
   scrollable?: boolean;
@@ -30,6 +32,7 @@ type SheetProps = {
 export function Sheet({
   visible,
   onClose,
+  onDismiss,
   title,
   children,
   scrollable = true,
@@ -55,6 +58,7 @@ export function Sheet({
       animationType="slide"
       presentationStyle="overFullScreen"
       onRequestClose={dismissable ? onClose : () => {}}
+      onDismiss={onDismiss}
     >
       <View style={styles.root}>
         <Pressable
