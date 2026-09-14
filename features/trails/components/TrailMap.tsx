@@ -136,6 +136,7 @@ export function TrailMap({ trail, theme, onMapOpen }: TrailMapProps) {
           initialRegion={region}
           scrollEnabled={false}
           zoomEnabled={false}
+          autoUserLocation={false}
           rotateEnabled={false}
           pitchEnabled={false}
           pointerEvents="none"

@@ -53,7 +53,7 @@ export function TrackButton({ trip, searchDay, showPin = true }: Props) {
       if (!ok) {
         Alert.alert(t('transitTrackCapTitle'), t('transitTrackCapMessage'));
       }
-    }, 'track_start');
+    }, 'track_start', 'track');
   };
 
   const onPin = () => {
@@ -63,7 +63,7 @@ export function TrackButton({ trip, searchDay, showPin = true }: Props) {
       if (pinFromTrip(trip, searchDay) === 'cap') {
         Alert.alert(t('transitPinCapTitle'), t('transitPinCapMessage'));
       }
-    }, 'track_pin');
+    }, 'track_pin', 'pin');
   };
 
   /**

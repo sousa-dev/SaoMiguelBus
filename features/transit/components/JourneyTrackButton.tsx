@@ -96,7 +96,7 @@ export function JourneyTrackButton({ journey, searchDay, showPin = true }: Props
       if (!startFromJourney(journey, searchDay)) {
         Alert.alert(t('transitTrackCapTitle'), t('transitTrackCapMessage'));
       }
-    }, 'track_start');
+    }, 'track_start', 'track');
   };
 
   const onPin = () => {
@@ -111,7 +111,7 @@ export function JourneyTrackButton({ journey, searchDay, showPin = true }: Props
       if (pinFromJourney(journey, searchDay) === 'cap') {
         Alert.alert(t('transitPinCapTitle'), t('transitPinCapMessage'));
       }
-    }, 'track_pin');
+    }, 'track_pin', 'pin');
   };
 
   const notify = useNotifyBell({

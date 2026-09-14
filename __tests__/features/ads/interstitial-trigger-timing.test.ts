@@ -13,22 +13,50 @@ import { describe, it } from 'node:test';
 
 const screen = readFileSync(join(process.cwd(), 'app/(tabs)/transit/index.tsx'), 'utf8');
 
+/**
+ * The body of `runSearch`, so ordering inside it can be asserted without a
+ * match wandering across the rest of the file.
+ */
+function runSearchBody(): string {
+  const start = screen.indexOf('const runSearch = (');
+  assert.ok(start > -1, 'transit screen must define runSearch');
+  const end = screen.indexOf('\n  };', start);
+  return screen.slice(start, end);
+}
+
 describe('search interstitial timing', () => {
   it('rolls the interstitial from every path that starts a search', () => {
+    // The Search button and every saved shortcut share one entry point, so the
+    // roll lives there once rather than being repeated per caller.
+    assert.match(
+      runSearchBody(),
+      /rollSearchInterstitial\(\);/,
+      'runSearch — the one entry point for the Search button and saved shortcuts — must roll',
+    );
+    assert.match(
+      screen,
+      /const applySearch = \([^)]*\) => \{\s*runSearch\(nextOrigin, nextDestination\);\s*\};/,
+      'a saved-shortcut tap must start the search through runSearch, so it rolls ' +
+        'and behaves exactly as pressing Search does',
+    );
+    // The deep link starts a search without going through runSearch, so it
+    // still carries its own roll.
     const rolls = screen.match(/rollSearchInterstitial\(\);/g) ?? [];
-    assert.ok(
-      rolls.length >= 3,
-      'expected the Search button, saved-shortcut tap and deep-link auto-search ' +
-        `to each roll the interstitial when they start a search; found ${rolls.length}`,
+    assert.equal(
+      rolls.length,
+      2,
+      'expected exactly two roll sites — runSearch and the deep-link auto-search. ' +
+        `A third means a caller rolls on its own as well as through runSearch, ` +
+        `double-rolling one search; found ${rolls.length}`,
     );
   });
 
   it('does not wait for the fetch to finish before rolling a clicked search', () => {
-    assert.match(
-      screen,
-      /rollSearchInterstitial\(\);\s*search\.refetch\(\);/,
-      'the Search button must roll before kicking off the fetch, so the ad and ' +
-        'the search overlap instead of queueing',
+    const body = runSearchBody();
+    assert.ok(
+      body.indexOf('rollSearchInterstitial();') < body.indexOf('search.refetch();'),
+      'the roll must come before the fetch is kicked off, so the ad and the ' +
+        'search overlap instead of queueing',
     );
     assert.match(
       screen,

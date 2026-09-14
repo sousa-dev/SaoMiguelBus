@@ -28,6 +28,7 @@ import { AppOpenOrchestrator } from '@/features/ads/components/AppOpenOrchestrat
 import { useBrandedSplash } from '@/features/splash/useBrandedSplash';
 import { InterstitialRequestHost } from '@/features/ads/components/InterstitialRequestHost';
 import { AdFreeRewardModalHost } from '@/features/ads/components/AdFreeRewardModalHost';
+import { PremiumGateSheetHost } from '@/features/premium/components/PremiumGateSheetHost';
 import { HopOnHopOffSheetHost } from '@/features/hop-on-hop-off/components/HopOnHopOffSheetHost';
 import { useEntitlementSync } from '@/features/account/hooks/useEntitlement';
 import { usePersonalizationPlatformBackfill } from '@/features/account/hooks/usePersonalizationPlatformBackfill';
@@ -203,6 +204,7 @@ function AppShell({
             <AppUpdatePrompt />
             <SaveSubscriptionPrompt />
             <AdFreeRewardModalHost />
+            <PremiumGateSheetHost />
             <InterstitialRequestHost />
             <HopOnHopOffSheetHost />
           </ConsentGate>

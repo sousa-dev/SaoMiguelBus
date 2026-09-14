@@ -115,6 +115,7 @@ export default function TrafficDetailScreen() {
             <OsmMapView
               style={styles.map}
               scrollEnabled={false}
+              autoUserLocation={false}
               initialRegion={coordinateToRegion({ lat: r.latitude, lng: r.longitude })}
             >
               <Marker coordinate={{ latitude: r.latitude, longitude: r.longitude }} />

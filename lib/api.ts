@@ -12,6 +12,7 @@ import {
 } from '@/lib/journey-fallback';
 import type { TariffsResponse } from '@/features/transit/lib/tariffs';
 import type { OfflineBundleV2 } from '@/lib/offline-bundle-v2';
+import i18n from '@/lib/i18n';
 import { getAnalyticsPlatform, getAppVersion } from '@/lib/platform';
 import { getOrCreateSessionId } from '@/lib/session';
 import type {
@@ -1297,6 +1298,7 @@ export async function postAnalyticsEvents(
       session_id: sessionId,
       platform: getAnalyticsPlatform(),
       app_version: getAppVersion(),
+      locale: i18n.language,
       events,
     }),
   });

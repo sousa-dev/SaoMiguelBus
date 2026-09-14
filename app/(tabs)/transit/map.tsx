@@ -1,14 +1,15 @@
 import React, { useMemo, useRef, useState, type ElementRef } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 import { useQueryClient } from '@tanstack/react-query';
 
 import { Screen } from '@/components/Screen';
 import { EmptyState } from '@/components/ui/StateView';
-import { ChevronDown, ChevronRight, Map as MapIcon } from 'lucide-react-native';
+import { ChevronDown, ChevronRight, LocateFixed, Map as MapIcon } from 'lucide-react-native';
 import { ScreenTopAdBanner } from '@/features/ads/components/ScreenTopAdBanner';
 import { JourneyMap } from '@/features/transit/components/JourneyMap';
+import { useUserLocation } from '@/lib/user-location-store';
 import { useTrackLive } from '@/features/transit/hooks/useTrackLive';
 import {
   buildJourneyMapData,
@@ -17,6 +18,7 @@ import {
 } from '@/features/transit/lib/journey-map-data';
 import { journeyLiveVehicles, journeyRideTripIds } from '@/features/transit/lib/journey-live-markers';
 import { useJourneyGeometry } from '@/features/transit/hooks/useJourneyGeometry';
+import { formatWalkDistance, nearestStops } from '@/features/transit/lib/nearest-stop';
 import { radius, space, typography } from '@/lib/tokens';
 import { useAppTheme } from '@/lib/theme';
 import { displayRouteNumber } from '@/lib/transit-format';
@@ -31,14 +33,16 @@ import type { TransitJourney } from '@/lib/types';
  */
 export default function TransitMapScreen() {
   const theme = useAppTheme();
-  const { t } = useTranslation();
-  const params = useLocalSearchParams<{ journeyId?: string }>();
+  const { t, i18n } = useTranslation();
+  const params = useLocalSearchParams<{ journeyId?: string; focusStopId?: string }>();
   const queryClient = useQueryClient();
   const router = useRouter();
   const [selected, setSelected] = useState<JourneyMapPin | null>(null);
   // Collapsed by default: the decisions come first, the ride detail on demand.
   const [openGroups, setOpenGroups] = useState<Set<string>>(() => new Set());
   const mapRef = useRef<ElementRef<typeof JourneyMap>>(null);
+  const { coords: userCoords, permission: locationPermission, request: requestLocation } =
+    useUserLocation();
 
   const journey = useMemo((): TransitJourney | null => {
     if (!params.journeyId) {
@@ -84,6 +88,35 @@ export default function TransitMapScreen() {
   }
 
   const groups = data ? groupJourneySteps(data.pins) : [];
+
+  const nearest = useMemo(
+    () => (data && userCoords ? nearestStops(data.pins, userCoords) : null),
+    [data, userCoords],
+  );
+
+  // Pre-select a stop the rider was pointed at from the card preview, and open
+  // the group it lives in so it is actually visible in the list.
+  const appliedFocusStopId = useRef<string | null>(null);
+  if (
+    data &&
+    params.focusStopId &&
+    appliedFocusStopId.current !== params.focusStopId
+  ) {
+    appliedFocusStopId.current = params.focusStopId;
+    const focusId = Number(params.focusStopId);
+    const focusPin = data.pins.find((pin) => pin.stopId === focusId);
+    if (focusPin) {
+      const group = groups.find(
+        (g) => g.kind === 'stops' && g.pins.some((pin) => pin.stopId === focusId),
+      );
+      if (group && group.kind === 'stops' && !openGroups.has(group.id)) {
+        setOpenGroups((current) => new Set(current).add(group.id));
+      }
+      if (selected?.stopId !== focusId) {
+        setSelected(focusPin);
+      }
+    }
+  }
 
   const openStop = (stopId: number) =>
     router.push({
@@ -131,11 +164,41 @@ export default function TransitMapScreen() {
           ref={mapRef}
           journey={journey}
           variant="full"
-          highlightedStopId={selected?.stopId ?? null}
+          highlightedStopId={selected?.stopId ?? nearest?.closer?.pin.stopId ?? null}
           onStopPress={selectOrOpen}
           liveVehicles={liveVehicles}
+          userLocation={userCoords}
+          showLocateControl
+          onRequestLocation={requestLocation}
         />
       </View>
+
+      {locationPermission === 'denied' ? (
+        <Pressable
+          onPress={() => Linking.openSettings()}
+          style={[styles.locationDenied, { borderColor: theme.border }]}
+        >
+          <LocateFixed size={14} color={theme.muted} />
+          <Text style={[typography.caption, { color: theme.muted, flex: 1 }]}>
+            {t('transitLocationDenied')}
+          </Text>
+        </Pressable>
+      ) : null}
+
+      {nearest?.closer ? (
+        <Pressable
+          onPress={() => selectOrOpen(nearest.closer!.pin)}
+          style={[styles.closerHint, { backgroundColor: theme.surfaceVariant }]}
+        >
+          <LocateFixed size={14} color={theme.primary} />
+          <Text style={[typography.caption, { color: theme.text, flex: 1 }]}>
+            {t('transitCloserStopHint', {
+              name: nearest.closer.pin.name,
+              distance: formatWalkDistance(nearest.closer.metres, i18n.language),
+            })}
+          </Text>
+        </Pressable>
+      ) : null}
 
       <ScrollView style={styles.steps} contentContainerStyle={styles.stepsContent}>
         {groups.map((group) => {
@@ -170,6 +233,17 @@ export default function TransitMapScreen() {
                   {active ? (
                     <Text style={[typography.caption, { color: theme.primary }]}>
                       {t('transitTapAgainOpensStop')}
+                    </Text>
+                  ) : null}
+                  {(pin.kind === 'board' || pin.kind === 'change') &&
+                  nearest?.boarding.find((b) => b.pin.stopId === pin.stopId) ? (
+                    <Text style={[typography.caption, { color: theme.info }]}>
+                      {t('transitNearestBadge', {
+                        distance: formatWalkDistance(
+                          nearest.boarding.find((b) => b.pin.stopId === pin.stopId)!.metres,
+                          i18n.language,
+                        ),
+                      })}
                     </Text>
                   ) : null}
                 </View>
@@ -260,6 +334,23 @@ export const journeyRouteLabel = (journey: TransitJourney) =>
 
 const styles = StyleSheet.create({
   mapArea: { flex: 1, minHeight: 220 },
+  locationDenied: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.xs,
+    paddingHorizontal: space.md,
+    paddingVertical: space.xs,
+    borderTopWidth: StyleSheet.hairlineWidth,
+  },
+  closerHint: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.xs,
+    marginHorizontal: space.md,
+    marginTop: space.xs,
+    padding: space.sm,
+    borderRadius: radius.md,
+  },
   steps: { maxHeight: 240, flexShrink: 1 },
   stepsContent: { padding: space.md, gap: space.xs },
   step: {

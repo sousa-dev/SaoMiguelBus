@@ -1,6 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Keyboard, ScrollView, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, InteractionManager, Keyboard, ScrollView, StyleSheet, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 
@@ -71,6 +71,23 @@ const RESULTS_SCROLL_PADDING = 12;
  * Derived from the same token `styles.content` uses, so the two cannot drift.
  */
 const SHELL_TOP_OFFSET = space.md;
+
+/**
+ * How long a rider-started search shows the searching state before the answer
+ * is allowed on screen, even when the answer is already in hand.
+ *
+ * A favourite is, by definition, a pair searched before, so react-query has it
+ * cached and the FIRST render after the tap is the whole result list — 38
+ * cards and their inline ad slots, measured at 3.8 s of blocked JS plus a 1.3 s
+ * UI-thread stall on a Galaxy A35 (debug build). Nothing paints during that:
+ * the sheet slides away, the screen sits still, then results and the ad land
+ * together. A typed search never hits this because its first render is the
+ * cheap searching state and the heavy mount happens later, behind the bus
+ * animation. Holding the answer for a beat gives every search that same shape;
+ * it also keeps a cache hit from flashing the searching state for one frame on
+ * a fast phone.
+ */
+const ANSWER_HOLD_MS = 400;
 
 function searchParam(value: string | string[] | undefined): string {
   if (value == null) {
@@ -285,23 +302,118 @@ export default function TransitScreen() {
   // Where the answer starts, measured rather than estimated — the block above it
   // changes height with the schedule banner, the ad and the map link.
   const resultsY = useRef<number | null>(null);
-  // Where the FORM starts, measured for the same reason. Needed because the
-  // saved-search shortcuts (favourites, pinned routes) sit far below it and
-  // silently rewrite it.
-  const plannerY = useRef<number | null>(null);
-  // Only a search the USER ran scrolls. Results also arrive from the cache on
-  // mount and on a dataset switch, and yanking the screen then would be the app
-  // moving on its own.
-  const scrollWhenReady = useRef(false);
-
-  const runSearch = () => {
-    if (!origin || !destination || !canSearchOffline) {
+  /**
+   * Set when a search the USER ran starts; consumed by the results wrapper's
+   * `onLayout` once the searching state has actually been laid out.
+   *
+   * The scroll cannot be trusted to land from `runSearch` alone. At that moment
+   * the wrapper is still empty — the searching state renders on the NEXT pass —
+   * so the content is not yet tall enough to reach, and Android clamps
+   * `scrollTo` to the offset that exists right then: the screen stays on the
+   * planner, the bus animates below the fold unseen, and the results simply
+   * appear. iOS happened to tolerate the early call. So the scroll is asked for
+   * twice: immediately (which is enough on iOS) and again from `onLayout`, which
+   * fires precisely when the wrapper grows to hold the animation. The second is
+   * a harmless repeat to the same offset wherever the first already landed.
+   */
+  const scrollWhenResultsLayout = useRef(false);
+  const scrollToResults = () => {
+    if (resultsY.current === null) {
       return;
     }
+    scrollRef.current?.scrollTo({
+      y: Math.max(0, SHELL_TOP_OFFSET + resultsY.current - RESULTS_SCROLL_PADDING),
+      animated: true,
+    });
+  };
+  /**
+   * Move to the answer the moment a search STARTS, not when it lands.
+   *
+   * Waiting for the fetch to settle left the rider on an unchanged screen with
+   * nothing but a spinner on the Search button to say anything had happened —
+   * worst of all from a favourite, where a sheet slides away and the screen
+   * behind it looks untouched. The results wrapper holds the searching state,
+   * so arriving early lands on the bus animation and the journeys fill in
+   * underneath it. Only a search the USER ran scrolls: results also arrive from
+   * the cache on mount and on a dataset switch, and yanking the screen then
+   * would be the app moving on its own.
+   */
+  /** True from a rider-started search until the searching state has had its beat. */
+  const [answerHeld, setAnswerHeld] = useState(false);
+  useEffect(() => {
+    if (!answerHeld) {
+      return;
+    }
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    // After interactions, so the cheap commit with the searching state is on
+    // its way to the screen before the heavy one is even scheduled.
+    const handle = InteractionManager.runAfterInteractions(() => {
+      timer = setTimeout(() => {
+        timer = null;
+        setAnswerHeld(false);
+      }, ANSWER_HOLD_MS);
+    });
+    return () => {
+      handle.cancel();
+      if (timer) {
+        clearTimeout(timer);
+      }
+    };
+  }, [answerHeld]);
+
+  /**
+   * Everything a rider-started search shows before its answer: see ANSWER_HOLD_MS.
+   *
+   * `holdAnswer` is false when the pair is unchanged. Re-running the same pair
+   * (a new time, transfers toggled) keeps the mounted list and updates it in
+   * place, which is cheap; unmounting it for a beat and mounting it again would
+   * cost the full list render a second time for nothing.
+   */
+  const presentSearchStart = (holdAnswer: boolean) => {
+    scrollWhenResultsLayout.current = true;
+    if (holdAnswer) {
+      setAnswerHeld(true);
+      // No immediate scroll: the wrapper is about to change height (empty or
+      // the old list → the searching state), so `onLayout` will land the scroll
+      // exactly when there is something to land on. Scrolling now, before that
+      // commit, showed the block that sits below an empty wrapper — the
+      // instructions and their ad — for most of a second on a slower phone.
+      return;
+    }
+    // Same pair: the mounted list stays and its height does not change, so
+    // `onLayout` will not fire — this is the one case the immediate scroll is for.
+    scrollToResults();
+  };
+
+  /**
+   * The one way a search starts — the Search button, a favourite, a pinned
+   * route. Callers that bring their own stops pass them in rather than setting
+   * state and hoping this reads it back: state has not flushed yet at the call,
+   * so the arguments are the only reliable source.
+   */
+  const runSearch = (nextOrigin?: string, nextDestination?: string) => {
+    // Defaults are not enough. A bare `onPress={onSearch}` hands this a
+    // GestureResponderEvent, which is truthy, sails past the guard below and
+    // ends up in `setOrigin` — a silent failure that TypeScript cannot catch
+    // through a prop typed `() => void`.
+    const searchOrigin = typeof nextOrigin === 'string' ? nextOrigin : origin;
+    const searchDestination =
+      typeof nextDestination === 'string' ? nextDestination : destination;
+    if (!searchOrigin || !searchDestination || !canSearchOffline) {
+      return;
+    }
+    const samePair = searchOrigin === origin && searchDestination === destination;
+    setOrigin(searchOrigin);
+    setDestination(searchDestination);
     setSearchEnabled(true);
-    scrollWhenReady.current = true;
     rollSearchInterstitial();
-    search.refetch();
+    presentSearchStart(!samePair);
+    // A new pair is a new query key, which react-query fetches on its own;
+    // refetching here would re-run the search being replaced. Re-running the
+    // SAME pair is the only case that needs a nudge.
+    if (samePair) {
+      search.refetch();
+    }
     // Rotate the top banner on each new search (webapp re-calls loadAdBanner).
     void queryClient.invalidateQueries({ queryKey: ['ad', 'home'] });
   };
@@ -322,46 +434,26 @@ export default function TransitScreen() {
   };
 
   /**
-   * Run a search the rider picked from a saved shortcut rather than typed.
+   * A search the rider picked from a saved shortcut rather than typed.
    *
-   * Always scrolls back to the FORM. The favourites panel opens underneath the
-   * results, so tapping a row there rewrites two fields the rider cannot see
-   * and the list below quietly becomes the answer to a different question —
-   * with no visible cause. Landing on the form shows the new origin and
-   * destination in the boxes that produced them; the results follow underneath
-   * as usual. This does not use `scrollWhenReady`, which exists for the
-   * opposite move (jump DOWN to the answer after the rider presses Search).
+   * Identical to pressing Search, deliberately: the favourites sheet now opens
+   * from the planner rather than from under the results, so there is no longer
+   * a reason for a picked search to behave differently from a typed one — it
+   * fills the same boxes, spins the same button and lands on the same answer.
    */
   const applySearch = (nextOrigin: string, nextDestination: string) => {
-    setOrigin(nextOrigin);
-    setDestination(nextDestination);
-    setSearchEnabled(true);
-    rollSearchInterstitial();
-    if (plannerY.current !== null) {
-      scrollRef.current?.scrollTo({
-        y: Math.max(0, SHELL_TOP_OFFSET + plannerY.current - RESULTS_SCROLL_PADDING),
-        animated: true,
-      });
-    }
+    runSearch(nextOrigin, nextDestination);
   };
 
-  // Scroll once the search has SETTLED, not when it starts: jumping to a
-  // spinner and then having the list grow underneath is worse than waiting.
-  // An empty result scrolls too — "no connection, but 4 with a change" is the
-  // answer, and it is the one a rider most needs to actually read.
-  //
-  // Keyed on the fetch going busy -> idle rather than on `data`, because
-  // `refetch()` is async: at the moment Search is tapped the query has not
-  // started yet, and reacting to data alone would scroll against the PREVIOUS
-  // results before the new ones land.
   /**
    * A search arriving from elsewhere in the app — today, a saved search picked
    * in the profile modal.
    *
    * Prefilling the form is not what the rider asked for; they picked a route
-   * they already know and want the times. So this enables the query and arms
-   * the same scroll-to-results the Search button uses, making the trip through
-   * the modal indistinguishable from typing it here and pressing Search.
+   * they already know and want the times. So this enables the query and makes
+   * the same move to the results the Search button does, leaving the trip
+   * through the modal indistinguishable from typing it here and pressing
+   * Search.
    *
    * Gated on `searchAt` rather than on origin+destination being present, so a
    * plain `?origin=&destination=` deep link keeps its current behaviour of
@@ -373,26 +465,13 @@ export default function TransitScreen() {
     }
     setSearchEnabled(true);
     rollSearchInterstitial();
-    scrollWhenReady.current = true;
+    presentSearchStart(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [params.searchAt, origin, destination]);
 
-  const wasFetching = useRef(false);
-  useEffect(() => {
-    const settled = wasFetching.current && !search.isFetching;
-    wasFetching.current = search.isFetching;
-
-    if (!settled || !scrollWhenReady.current || resultsY.current === null) {
-      return;
-    }
-    scrollWhenReady.current = false;
-    scrollRef.current?.scrollTo({
-      y: Math.max(0, SHELL_TOP_OFFSET + resultsY.current - RESULTS_SCROLL_PADDING),
-      animated: true,
-    });
-  }, [search.isFetching]);
-
+  const showSearching = (search.isFetching && !hasResults) || answerHeld;
   const showEmptyResults =
-    searchEnabled && !search.isFetching && search.data && search.data.length === 0;
+    searchEnabled && !answerHeld && !search.isFetching && search.data && search.data.length === 0;
   // Offer the retry only when a change of bus would actually find something.
   // `transfersAvailable` is undefined when there is no honest number to show
   // (transfers were already allowed, or the API is too old to say) and 0 when a
@@ -473,7 +552,7 @@ export default function TransitScreen() {
             </View>
           ) : null}
 
-          <View onLayout={(event) => { plannerY.current = event.nativeEvent.layout.y; }}>
+          <View>
           {!stopsLoading || !isOnline ? (
             <TransitPlannerCard
               origin={origin}
@@ -483,7 +562,9 @@ export default function TransitScreen() {
               stops={stops}
               isOnline={canSearchOffline}
               directionsOnline={isOnline}
-              searching={search.isFetching}
+              // A cached answer never sets isFetching, so while it is held the
+              // button would sit idle beside a screen that says it is searching.
+              searching={search.isFetching || answerHeld}
               allowTransfers={allowTransfers}
               onOriginChange={setOrigin}
               onDestinationChange={setDestination}
@@ -492,16 +573,25 @@ export default function TransitScreen() {
               onSearch={runSearch}
               onDirections={openDirections}
               onAllowTransfersChange={setAllowTransfers}
+              onFavoriteSelect={(o, d) => applySearch(o, d)}
             />
           ) : (
             <ActivityIndicator color={theme.primary} style={{ marginVertical: space.xl }} />
           )}
           </View>
 
-          <View onLayout={(event) => { resultsY.current = event.nativeEvent.layout.y; }}>
-          {search.isFetching && !hasResults ? (
-            <SearchingState variant="journeys" date={date} />
-          ) : null}
+          <View
+            onLayout={(event) => {
+              resultsY.current = event.nativeEvent.layout.y;
+              // The wrapper just grew to hold the searching state (or the
+              // results themselves, on a cache hit) — now the scroll can land.
+              if (scrollWhenResultsLayout.current && event.nativeEvent.layout.height > 0) {
+                scrollWhenResultsLayout.current = false;
+                scrollToResults();
+              }
+            }}
+          >
+          {showSearching ? <SearchingState variant="journeys" date={date} /> : null}
 
           {showEmptyResults ? (
             canOfferTransfers ? (
@@ -537,7 +627,7 @@ export default function TransitScreen() {
               the start, so it loads at once — no viewport provider needed. */}
           {showEmptyResults ? <AdBanner on="home" slot="inline-end" format="native" /> : null}
 
-          {showRouteWeather && routeWeather.data?.origin && routeWeather.data.destination ? (
+          {showRouteWeather && !answerHeld && routeWeather.data?.origin && routeWeather.data.destination ? (
             <RouteWeatherGrid
               origin={routeWeather.data.origin}
               destination={routeWeather.data.destination}
@@ -545,16 +635,15 @@ export default function TransitScreen() {
           ) : null}
 
           {/* The caveat rides with the RESULTS, not the screen (03 §3). */}
-          {hasResults ? <SchedulePreviewStrip /> : null}
+          {hasResults && !answerHeld ? <SchedulePreviewStrip /> : null}
 
-          {hasResults && search.data ? (
+          {hasResults && !answerHeld && search.data ? (
             <AdViewportProvider value={adViewport.value}>
               <RouteResults
                 results={search.data}
                 searchDay={day}
                 origin={origin}
                 destination={destination}
-                onFavoriteSelect={(o, d) => applySearch(o, d)}
               />
             </AdViewportProvider>
           ) : null}

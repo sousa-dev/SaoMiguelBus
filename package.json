@@ -72,7 +72,7 @@
     "ios": "expo run:ios",
     "ios:start": "expo start --ios --clear",
     "web": "expo start --web --clear",
-    "test:unit": "npx tsx --test __tests__/lib/*.test.ts __tests__/features/**/*.test.ts"
+    "test:unit": "npx tsx --test __tests__/lib/*.test.ts __tests__/features/**/*.test.ts __tests__/components/**/*.test.ts"
   },
   "private": true
 }

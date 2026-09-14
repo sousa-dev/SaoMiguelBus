@@ -12,12 +12,15 @@ import {
   ThumbsDown,
   ThumbsUp,
 } from 'lucide-react-native';
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 
 import { JourneyMap } from '@/features/transit/components/JourneyMap';
+import { useUserLocation } from '@/lib/user-location-store';
+import type { JourneyMapData } from '@/features/transit/lib/journey-map-data';
+import { formatWalkDistance, nearestStops } from '@/features/transit/lib/nearest-stop';
 import { RouteTimeline } from '@/features/transit/components/RouteTimeline';
 import { ShareJourneyButton } from '@/features/transit/components/ShareJourneyButton';
 import { ShareTripButton } from '@/features/transit/components/ShareTripButton';
@@ -177,16 +180,7 @@ export function JourneyCard({ journey, searchDay, expandedByDefault = false }: P
               longer fires ~30 requests for maps nobody opened. Renders null
               when the journey has no geometry — every legacy journey. */}
           <View style={styles.mapPreview}>
-            <JourneyMap
-              journey={journey}
-              variant="preview"
-              onPress={() =>
-                router.push({
-                  pathname: '/(tabs)/transit/map',
-                  params: { journeyId: journey.id },
-                })
-              }
-            />
+            <JourneyMapPreview journey={journey} />
           </View>
 
           {journey.legs.map((leg, index) =>
@@ -202,6 +196,78 @@ export function JourneyCard({ journey, searchDay, expandedByDefault = false }: P
             ),
           )}
         </View>
+      ) : null}
+    </View>
+  );
+}
+
+/**
+ * The card's map preview, plus the walk to the stop this card's times are for
+ * and — only when it saves a real walk — a nearer stop on the same route.
+ *
+ * Its own component, not inline in `JourneyCard`, because `useUserLocation`
+ * must only run while the map is mounted — mounted only behind the "show
+ * route" toggle, same reasoning as the geometry fetch it sits next to.
+ */
+function JourneyMapPreview({ journey }: { journey: TransitJourney }) {
+  const theme = useAppTheme();
+  const { t, i18n } = useTranslation();
+  const router = useRouter();
+  const [mapData, setMapData] = useState<JourneyMapData | null>(null);
+  const { coords: userCoords, request: requestLocation } = useUserLocation();
+
+  const nearest = useMemo(
+    () => (mapData && userCoords ? nearestStops(mapData.pins, userCoords) : null),
+    [mapData, userCoords],
+  );
+  const boarding = nearest?.boarding[0] ?? null;
+
+  const openMap = (focusStopId?: number) =>
+    router.push({
+      pathname: '/(tabs)/transit/map',
+      params: {
+        journeyId: journey.id,
+        ...(focusStopId ? { focusStopId: String(focusStopId) } : {}),
+      },
+    });
+
+  return (
+    <View>
+      <JourneyMap
+        journey={journey}
+        variant="preview"
+        onPress={() => openMap()}
+        onData={setMapData}
+        userLocation={userCoords}
+        showLocateControl
+        onRequestLocation={requestLocation}
+      />
+      {/* The stop the TIMES on this card are for comes first and is always
+          named as such. A different stop is only ever an extra line below it,
+          never a replacement — a rider who walks to the closer one on the
+          strength of a mislabelled line misses the bus they planned for. */}
+      {boarding ? (
+        <Pressable onPress={() => openMap(boarding.pin.stopId)} style={styles.nearestBoardingLine}>
+          <Text style={[typography.caption, { color: theme.muted }]}>
+            {t('transitBoardingStopWalk', {
+              name: boarding.pin.name,
+              distance: formatWalkDistance(boarding.metres, i18n.language),
+            })}
+          </Text>
+        </Pressable>
+      ) : null}
+      {nearest?.closer ? (
+        <Pressable
+          onPress={() => openMap(nearest.closer!.pin.stopId)}
+          style={styles.nearestBoardingLine}
+        >
+          <Text style={[typography.caption, { color: theme.info }]}>
+            {t('transitCloserStopHint', {
+              name: nearest.closer.pin.name,
+              distance: formatWalkDistance(nearest.closer.metres, i18n.language),
+            })}
+          </Text>
+        </Pressable>
       ) : null}
     </View>
   );
@@ -428,6 +494,7 @@ const styles = StyleSheet.create({
     paddingVertical: space.sm,
   },
   mapPreview: { marginBottom: space.xs },
+  nearestBoardingLine: { paddingTop: space.xs, paddingHorizontal: 2 },
   legs: { gap: space.sm },
   legPanel: { borderRadius: radius.md, padding: space.md, gap: space.sm },
   legHeader: { flexDirection: 'row', alignItems: 'center', gap: space.sm },

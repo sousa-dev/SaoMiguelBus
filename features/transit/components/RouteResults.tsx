@@ -1,8 +1,7 @@
-import React, { Fragment, useState } from 'react';
+import React, { Fragment } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { AdBanner } from '@/features/ads/components/AdBanner';
-import { FavoritesPanel } from '@/features/transit/components/FavoritesPanel';
 import { JourneyCard } from '@/features/transit/components/JourneyCard';
 import { RouteResultsToolbar } from '@/features/transit/components/RouteResultsToolbar';
 import { space } from '@/lib/tokens';
@@ -13,12 +12,9 @@ type Props = {
   searchDay: string;
   origin: string;
   destination: string;
-  onFavoriteSelect: (origin: string, destination: string) => void;
 };
 
-export function RouteResults({ results, searchDay, origin, destination, onFavoriteSelect }: Props) {
-  const [showFavorites, setShowFavorites] = useState(false);
-
+export function RouteResults({ results, searchDay, origin, destination }: Props) {
   if (results.length === 0) {
     return null;
   }
@@ -30,23 +26,7 @@ export function RouteResults({ results, searchDay, origin, destination, onFavori
 
   return (
     <View style={styles.wrap}>
-      <RouteResultsToolbar
-        origin={origin}
-        destination={destination}
-        favoritesOpen={showFavorites}
-        onToggleFavorites={() => setShowFavorites((open) => !open)}
-      />
-      {/* Closes on pick: it is a chooser, and leaving it open under results
-          that have just changed leaves the rider looking at the thing they
-          already used rather than at the answer. */}
-      {showFavorites ? (
-        <FavoritesPanel
-          onSelect={(o, d) => {
-            setShowFavorites(false);
-            onFavoriteSelect(o, d);
-          }}
-        />
-      ) : null}
+      <RouteResultsToolbar origin={origin} destination={destination} />
       {results.map((journey, index) => {
         // Mirror the webapp: insert an inline ad after every 2 result cards
         // (never after the last one). Premium/offline users render nothing.

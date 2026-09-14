@@ -1,5 +1,6 @@
 import React, {
   forwardRef,
+  useEffect,
   useImperativeHandle,
   useMemo,
   useRef,
@@ -19,10 +20,12 @@ import {
   buildJourneyMapData,
   isMappable,
   journeyMapCoordinates,
+  type JourneyMapData,
   type JourneyMapPin,
 } from '@/features/transit/lib/journey-map-data';
 import type { JourneyLiveVehicle } from '@/features/transit/lib/journey-live-markers';
 import { journeyPinOverlay } from '@/features/transit/lib/journey-pin-overlay';
+import { nearestStops, shouldIncludeUserInBounds } from '@/features/transit/lib/nearest-stop';
 import { vehicleMarkerOverlay } from '@/features/live-tracking/lib/vehicle-marker-overlay';
 import { coordinateToRegion, fitRegionForCoordinates } from '@/lib/island-map';
 import type { MapOverlaySpec } from '@/lib/map-overlays';
@@ -41,6 +44,7 @@ const FOCUS_DELTA = 0.0035;
 
 export type JourneyMapHandle = {
   focusStop: (pin: JourneyMapPin) => void;
+  centerOnUser: () => void;
 };
 
 type Props = {
@@ -52,6 +56,16 @@ type Props = {
   onPress?: () => void;
   /** The real bus behind a ride leg, when the AVL feed could attribute one. */
   liveVehicles?: JourneyLiveVehicle[];
+  /** The rider's own position, when known — draws the blue dot. */
+  userLocation?: { lat: number; lng: number } | null;
+  /** Show the locate control at all (both variants may want it). */
+  showLocateControl?: boolean;
+  /** No fix yet: tapping the (still-shown) locate control asks for one. */
+  onRequestLocation?: () => void;
+  /** Reports the built pins/lines once geometry resolves — a caller outside
+   *  the map (e.g. the card's "nearest boarding stop" line) needs the same
+   *  pins this component already fetched, without fetching them again. */
+  onData?: (data: JourneyMapData) => void;
 };
 
 /**
@@ -64,7 +78,18 @@ type Props = {
  * to Furnas straight through the caldera. A rider would believe it.
  */
 export const JourneyMap = forwardRef<JourneyMapHandle, Props>(function JourneyMap(
-  { journey, variant = 'full', highlightedStopId = null, onStopPress, onPress, liveVehicles = [] },
+  {
+    journey,
+    variant = 'full',
+    highlightedStopId = null,
+    onStopPress,
+    onPress,
+    liveVehicles = [],
+    userLocation = null,
+    showLocateControl = false,
+    onRequestLocation,
+    onData,
+  },
   ref,
 ) {
   const theme = useAppTheme();
@@ -75,12 +100,31 @@ export const JourneyMap = forwardRef<JourneyMapHandle, Props>(function JourneyMa
   const { geometries, isLoading } = useJourneyGeometry(journey, isOnline);
   const data = useMemo(
     () => buildJourneyMapData(journey, geometries),
-    [journey, geometries],
+    // `geometries` itself is a fresh array on every call (`useJourneyGeometry`
+    // builds it with `results.map(...)`), so depending on the array would
+    // recompute — and, worse, re-fire the `onData` effect below — on every
+    // render even when nothing changed. The per-leg VALUES are what react-query
+    // keeps referentially stable, and a journey has at most two ride legs.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [journey, geometries[0], geometries[1]],
   );
-  const region = useMemo(
-    () => fitRegionForCoordinates(journeyMapCoordinates(data), 0.01),
-    [data],
+  useEffect(() => {
+    onData?.(data);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data]);
+  const includeUserInBounds = useMemo(
+    () => !!userLocation && shouldIncludeUserInBounds(nearestStops(data.pins, userLocation)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [data.pins, userLocation?.lat, userLocation?.lng],
   );
+  const region = useMemo(() => {
+    const coords = journeyMapCoordinates(data);
+    if (includeUserInBounds && userLocation) {
+      coords.push({ latitude: userLocation.lat, longitude: userLocation.lng });
+    }
+    return fitRegionForCoordinates(coords, 0.01);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data, includeUserInBounds, userLocation?.lat, userLocation?.lng]);
 
   const androidOverlays = useMemo(
     (): MapOverlaySpec => ({
@@ -120,6 +164,10 @@ export const JourneyMap = forwardRef<JourneyMapHandle, Props>(function JourneyMa
         ),
         350,
       );
+    },
+    centerOnUser() {
+      if (!userLocation) return;
+      mapRef.current?.animateToRegion(coordinateToRegion(userLocation, 0.012), 220);
     },
   }));
 
@@ -163,7 +211,19 @@ export const JourneyMap = forwardRef<JourneyMapHandle, Props>(function JourneyMa
       scrollEnabled={variant === 'full'}
       zoomEnabled={variant === 'full'}
       androidOverlays={androidOverlays}
-      accessibilityLabel={t('transitMapA11y')}
+      accessibilityLabel={variant === 'preview' ? t('transitOpenMap') : t('transitMapA11y')}
+      showsUserLocation={!!userLocation}
+      userLocationCoordinate={userLocation}
+      centerCoordinate={userLocation}
+      showCenterControl={showLocateControl}
+      // The preview is a launchpad, not a map to work in: locating yourself is
+      // worth a control there, zooming is what the full map is for.
+      showZoomControls={variant === 'full'}
+      onRequestCenter={showLocateControl ? onRequestLocation : undefined}
+      // Preview isn't scrollable, so a tap that doesn't land on a control
+      // (those are separate views, drawn above the map and handle their own
+      // touch) can safely mean "open the full page" instead of "pan".
+      onPress={variant === 'preview' ? onPress : undefined}
     >
       {data.lines.map((line) => (
         <Polyline
@@ -200,18 +260,34 @@ export const JourneyMap = forwardRef<JourneyMapHandle, Props>(function JourneyMa
   );
 
   if (variant === 'preview') {
+    // A plain View, not a Pressable wrapping the map: the whole subtree used
+    // to be one `box-only` tap target for `onPress`, which also swallowed
+    // touches meant for the locate control drawn on top of the map. The map
+    // itself now carries `onPress` (see above) and reports a tap only when it
+    // doesn't land on one of its own controls, so both keep working.
     return (
-      <Pressable
-        onPress={onPress}
-        accessibilityRole="button"
-        accessibilityLabel={t('transitOpenMap')}
-        style={[styles.mapFrame, { height: PREVIEW_HEIGHT, borderColor: theme.border }]}
-        // The preview is a button, not a map: let the tap through to onPress
-        // instead of letting the map swallow it as a pan.
-        pointerEvents="box-only"
-      >
+      <View style={[styles.mapFrame, { height: PREVIEW_HEIGHT, borderColor: theme.border }]}>
         {map}
-      </Pressable>
+        {/* The map body opens the full map too, but only an explicit control
+            SAYS so — a preview that silently happens to be tappable is a
+            gesture nobody discovers. */}
+        {onPress ? (
+          <Pressable
+            onPress={onPress}
+            accessibilityRole="button"
+            accessibilityLabel={t('transitOpenMap')}
+            style={[
+              styles.openMapButton,
+              { backgroundColor: theme.surface, borderColor: theme.border },
+            ]}
+          >
+            <MapIcon size={14} color={theme.primary} />
+            <Text style={[typography.caption, { color: theme.primary, fontWeight: '700' }]}>
+              {t('transitOpenMap')}
+            </Text>
+          </Pressable>
+        ) : null}
+      </View>
     );
   }
 
@@ -258,6 +334,23 @@ const styles = StyleSheet.create({
    * nothing while the absolutely-positioned zoom controls and loading spinner
    * keep painting, which looks exactly like a map that never finishes loading.
    */
+  openMapButton: {
+    position: 'absolute',
+    right: 10,
+    bottom: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.xs,
+    paddingVertical: 6,
+    paddingHorizontal: space.sm,
+    borderRadius: radius.md,
+    borderWidth: StyleSheet.hairlineWidth,
+    shadowColor: '#000',
+    shadowOpacity: 0.14,
+    shadowRadius: 8,
+    shadowOffset: { width: 0, height: 2 },
+    elevation: 3,
+  },
   mapFrame: {
     borderRadius: radius.md,
     borderWidth: StyleSheet.hairlineWidth,

@@ -1,6 +1,6 @@
 import { busMarkerSvgFunctionSource } from '@/lib/bus-marker-svg';
 import type { MapOverlaySpec } from '@/lib/map-overlays';
-import { ANDROID_LIGHT_TILE_URL, CARTO_DARK_TILE_URL } from '@/lib/map-tiles';
+import { OSM_ATTRIBUTION, OSM_TILE_URL } from '@/lib/map-tiles';
 
 export type LeafletMapConfig = {
   region: {
@@ -41,6 +41,18 @@ export function leafletMapHtml(initialConfig: LeafletMapConfig): string {
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin="" async onerror="window.__leafletFailed=true;"></script>
     <style>
       html, body, #map { margin: 0; height: 100%; width: 100%; background: #e8eef2; }
+      /* Dark mode is the light OSM tiles inverted — OSM ships no dark set and the
+         keyless dark providers are gone. Only the TILE pane is filtered, so
+         markers, polylines and the blue dot keep their real colours. */
+      #map.tiles-dark { background: #1c2126; }
+      #map.tiles-dark .leaflet-tile-pane {
+        filter: invert(1) hue-rotate(180deg) brightness(0.92) contrast(0.9);
+      }
+      #map.tiles-dark .leaflet-control-attribution {
+        background: rgba(28, 33, 38, 0.8);
+        color: #c9d1d9;
+      }
+      #map.tiles-dark .leaflet-control-attribution a { color: #8ab4f8; }
       .hub-marker-label {
         color: #fff;
         font: 700 11px/1 system-ui, sans-serif;
@@ -57,8 +69,8 @@ export function leafletMapHtml(initialConfig: LeafletMapConfig): string {
     <div id="map"></div>
     <script>
       const RN = window.ReactNativeWebView;
-      const lightTiles = ${jsonForHtml(ANDROID_LIGHT_TILE_URL)};
-      const darkTiles = ${jsonForHtml(CARTO_DARK_TILE_URL)};
+      const TILE_URL = ${jsonForHtml(OSM_TILE_URL)};
+      const TILE_ATTRIBUTION = ${jsonForHtml(OSM_ATTRIBUTION)};
       const INITIAL_CONFIG = ${jsonForHtml(initialConfig)};
 
       let map = null;
@@ -210,12 +222,13 @@ export function leafletMapHtml(initialConfig: LeafletMapConfig): string {
       }
 
       function setTileStyle(isDark) {
-        const url = isDark ? darkTiles : lightTiles;
-        if (tileLayer) {
-          tileLayer.setUrl(url);
-          return;
-        }
-        tileLayer = L.tileLayer(url, { maxZoom: 19 }).addTo(map);
+        // Same tiles either way; the theme is a CSS class on the container.
+        map.getContainer().classList.toggle('tiles-dark', !!isDark);
+        if (tileLayer) return;
+        tileLayer = L.tileLayer(TILE_URL, {
+          maxZoom: 19,
+          attribution: TILE_ATTRIBUTION,
+        }).addTo(map);
       }
 
       /**

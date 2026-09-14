@@ -5,11 +5,12 @@ import MapView, { type MapViewProps, type Region } from 'react-native-maps';
 import { useTranslation } from 'react-i18next';
 
 import { AndroidOsmWebMap, type AndroidOsmWebMapHandle } from '@/components/AndroidOsmWebMap';
-import { IconButton } from '@/components/ui/IconButton';
+import { MapControls, type MapControlAction } from '@/components/MapControls';
 import { MapLoadingOverlay } from '@/components/MapLoadingOverlay';
 import { getIslandMapRegion, coordinateToRegion } from '@/lib/island-map';
 import { mergeMapOverlays, mapOverlaysFromChildren, type MapOverlaySpec } from '@/lib/map-overlays';
 import { osmMapViewProps } from '@/lib/osm-map-props';
+import { useUserLocation } from '@/lib/user-location-store';
 
 export type OsmMapViewProps = MapViewProps & {
   isDark?: boolean;
@@ -19,6 +20,25 @@ export type OsmMapViewProps = MapViewProps & {
   /** Blue-dot position on Android WebView; defaults to centerCoordinate when omitted. */
   userLocationCoordinate?: { lat: number; lng: number } | null;
   showCenterControl?: boolean;
+  /** Off for a small preview map, where zooming is not the point. */
+  showZoomControls?: boolean;
+  /**
+   * Draw the viewer's own position and offer a locate control, without the
+   * caller wiring any of it up. On by default: every map in the app wants it,
+   * and it costs nothing until permission exists — the dot appears only if
+   * location was already granted, and the control only prompts when tapped.
+   *
+   * Ignored when the caller passes its own `centerCoordinate` /
+   * `showsUserLocation` (the live-tracking maps, the location picker), which
+   * keep driving the dot themselves.
+   */
+  autoUserLocation?: boolean;
+  /**
+   * Shows the locate control even with no fix yet, and routes its tap here
+   * instead of `centerOnUser` — the caller's chance to request permission on
+   * first tap rather than the map silently doing nothing.
+   */
+  onRequestCenter?: () => void;
   onMapControlPress?: (action: 'center' | 'zoom_in' | 'zoom_out') => void;
   /** Extra Android overlays when children are wrapper components (traffic / seismic markers). */
   androidOverlays?: MapOverlaySpec;
@@ -28,7 +48,7 @@ type MapHandle = MapView | AndroidOsmWebMapHandle;
 
 /**
  * iOS: Apple Maps via react-native-maps.
- * Android: Leaflet + CARTO/OSM tiles in WebView (no Google Maps SDK or logo).
+ * Android: Leaflet + OSM tiles in WebView (no Google Maps SDK or logo).
  */
 export const OsmMapView = forwardRef<MapHandle, OsmMapViewProps>(function OsmMapView(
   {
@@ -44,6 +64,9 @@ export const OsmMapView = forwardRef<MapHandle, OsmMapViewProps>(function OsmMap
     centerCoordinate,
     userLocationCoordinate,
     showCenterControl = true,
+    showZoomControls = true,
+    autoUserLocation = true,
+    onRequestCenter,
     onMapControlPress,
     showsUserLocation,
     scrollEnabled = true,
@@ -86,6 +109,18 @@ export const OsmMapView = forwardRef<MapHandle, OsmMapViewProps>(function OsmMap
   // whatever region existed at first paint.
   const androidLiveRegion =
     initialRegion ?? controlledRegion ?? currentRegion ?? androidInitialRegionRef.current;
+
+  // A caller that drives the dot itself (the live-tracking maps, the location
+  // picker) keeps full control; every other map finds the viewer on its own.
+  const callerDrivesLocation = centerCoordinate !== undefined || showsUserLocation !== undefined;
+  const auto = useUserLocation({ enabled: autoUserLocation && !callerDrivesLocation });
+  const effectiveCenterCoordinate = callerDrivesLocation ? centerCoordinate : auto.coords;
+  const effectiveShowsUserLocation = callerDrivesLocation ? showsUserLocation : !!auto.coords;
+  const effectiveOnRequestCenter = callerDrivesLocation
+    ? onRequestCenter
+    : autoUserLocation
+      ? auto.request
+      : undefined;
 
   if (Platform.OS === 'web') {
     return null;
@@ -133,42 +168,52 @@ export const OsmMapView = forwardRef<MapHandle, OsmMapViewProps>(function OsmMap
   };
 
   const centerOnUser = () => {
-    if (!centerCoordinate) {
+    if (!effectiveCenterCoordinate) {
       return;
     }
     onMapControlPress?.('center');
-    const next = coordinateToRegion(centerCoordinate, 0.012);
+    const next = coordinateToRegion(effectiveCenterCoordinate, 0.012);
     setCurrentRegion(next);
     mapRef.current?.animateToRegion(next, 220);
   };
 
-  const dotCoordinate = userLocationCoordinate ?? centerCoordinate;
+  const dotCoordinate = userLocationCoordinate ?? effectiveCenterCoordinate;
   const userLocation =
-    showsUserLocation && dotCoordinate
+    effectiveShowsUserLocation && dotCoordinate
       ? { latitude: dotCoordinate.lat, longitude: dotCoordinate.lng }
       : null;
 
-  const controls = [
-    {
-      key: 'zoom-in',
-      icon: Plus,
-      label: t('mapZoomIn'),
-      onPress: () => zoomBy(0.55),
-    },
-    {
-      key: 'zoom-out',
-      icon: Minus,
-      label: t('mapZoomOut'),
-      onPress: () => zoomBy(1.8),
-    },
-    ...(centerCoordinate && showCenterControl
+  // Zoom is one card with a divider; locating yourself is a separate control
+  // and reads as one — the same grouping every map app uses.
+  const controlGroups: MapControlAction[][] = [
+    ...(showZoomControls
       ? [
-          {
-            key: 'center',
-            icon: LocateFixed,
-            label: t('mapCenterOnLocation'),
-            onPress: centerOnUser,
-          },
+          [
+            {
+              key: 'zoom-in',
+              icon: Plus,
+              label: t('mapZoomIn'),
+              onPress: () => zoomBy(0.55),
+            },
+            {
+              key: 'zoom-out',
+              icon: Minus,
+              label: t('mapZoomOut'),
+              onPress: () => zoomBy(1.8),
+            },
+          ],
+        ]
+      : []),
+    ...((effectiveCenterCoordinate || effectiveOnRequestCenter) && showCenterControl
+      ? [
+          [
+            {
+              key: 'center',
+              icon: LocateFixed,
+              label: t('mapCenterOnLocation'),
+              onPress: effectiveCenterCoordinate ? centerOnUser : effectiveOnRequestCenter!,
+            },
+          ],
         ]
       : []),
   ];
@@ -185,7 +230,7 @@ export const OsmMapView = forwardRef<MapHandle, OsmMapViewProps>(function OsmMap
           zoomEnabled={zoomEnabled}
           minZoomLevel={minZoomLevel}
           maxZoomLevel={maxZoomLevel}
-          showsUserLocation={!!showsUserLocation}
+          showsUserLocation={!!effectiveShowsUserLocation}
           userLocation={userLocation}
           onMapReady={(event) => handleMapReady(event)}
           onMapLoaded={(event) => handleMapLoaded(event)}
@@ -193,19 +238,7 @@ export const OsmMapView = forwardRef<MapHandle, OsmMapViewProps>(function OsmMap
           onPress={onPress}
           onLongPress={onLongPress}
         />
-        <View style={styles.controls} pointerEvents="box-none">
-          {controls.map((control) => (
-            <IconButton
-              key={control.key}
-              icon={control.icon}
-              size="sm"
-              variant="tonal"
-              accessibilityLabel={control.label}
-              onPress={control.onPress}
-              style={styles.controlButton}
-            />
-          ))}
-        </View>
+        <MapControls groups={controlGroups} />
         {showLoadingIndicator ? <MapLoadingOverlay visible={loading} /> : null}
       </View>
     );
@@ -221,7 +254,7 @@ export const OsmMapView = forwardRef<MapHandle, OsmMapViewProps>(function OsmMap
         mapType={mapType ?? osm.mapType}
         initialRegion={initialRegion}
         region={region}
-        showsUserLocation={showsUserLocation}
+        showsUserLocation={effectiveShowsUserLocation}
         scrollEnabled={scrollEnabled}
         zoomEnabled={zoomEnabled}
         minZoomLevel={minZoomLevel}
@@ -235,39 +268,12 @@ export const OsmMapView = forwardRef<MapHandle, OsmMapViewProps>(function OsmMap
       >
         {children}
       </MapView>
-      <View style={styles.controls} pointerEvents="box-none">
-        {controls.map((control) => (
-          <IconButton
-            key={control.key}
-            icon={control.icon}
-            size="sm"
-            variant="tonal"
-            accessibilityLabel={control.label}
-            onPress={control.onPress}
-            style={styles.controlButton}
-          />
-        ))}
-      </View>
+      <MapControls groups={controlGroups} />
       {showLoadingIndicator ? <MapLoadingOverlay visible={loading} /> : null}
     </View>
   );
 });
 
-const styles = StyleSheet.create({
-  controls: {
-    position: 'absolute',
-    top: 10,
-    right: 10,
-    gap: 8,
-  },
-  controlButton: {
-    shadowColor: '#000',
-    shadowOpacity: 0.14,
-    shadowRadius: 8,
-    shadowOffset: { width: 0, height: 2 },
-    elevation: 3,
-  },
-});
 
 function isConcreteRegion(value: MapViewProps['region']): value is Region {
   return (

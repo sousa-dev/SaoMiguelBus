@@ -138,7 +138,7 @@ export function NotificationSettingsSection() {
       void openDefaults();
       return;
     }
-    void guardPremiumAction(() => void openDefaults(), 'notify_settings');
+    void guardPremiumAction(() => void openDefaults(), 'notify_settings', 'notify');
   };
 
   return (

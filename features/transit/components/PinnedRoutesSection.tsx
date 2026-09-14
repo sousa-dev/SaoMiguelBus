@@ -104,7 +104,7 @@ export function PinnedRoutesSection({ onSelect }: Props) {
                   // Trip ids roll overnight and the migration drops them
                   // outright, so following a pin means re-running its search
                   // and tracking the itinerary that comes back.
-                  void guardPremiumAction(() => void followPin(pin), 'track_start')
+                  void guardPremiumAction(() => void followPin(pin), 'track_start', 'track')
                 }
               >
                 <Text style={[typography.caption, { color: theme.primary }]}>

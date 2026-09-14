@@ -4,16 +4,25 @@ import { useTranslation } from 'react-i18next';
 import { PAYWALL_RESULT } from 'react-native-purchases-ui';
 
 import { usePaywall } from '@/features/premium/hooks/usePaywall';
+import {
+  openPremiumGateSheet,
+  type PremiumFeature,
+} from '@/features/premium/lib/premium-gate-sheet-store';
 import { usePremium } from '@/lib/premium-store';
 
 /**
- * Shared seam for premium-gated actions (tracking, pinning, …).
+ * Shared seam for premium-gated actions (tracking, pinning, notifications).
  *
  * - Premium → run the action immediately.
- * - Signed-out free → present the RevenueCat paywall directly (anonymous purchase).
- * - Signed-in free → present the RevenueCat paywall (`presentIfNeeded`).
+ * - Free (signed in or not) → open the premium gate explainer sheet, which
+ *   says what the feature does and is marked as premium. Its single Continue
+ *   button then presents the RevenueCat paywall (`presentIfNeeded`).
  *
- * Every outcome has to lead somewhere. This gate is the only caller of
+ * The explainer exists so the paywall never feels like a bait-and-switch: the
+ * rider learns what the button would have done before being asked to pay.
+ * Every gate has to name its `feature` so no gate can be left without copy.
+ *
+ * Every paywall outcome has to lead somewhere. This gate is the only caller of
  * `presentIfNeeded` — every other upsell in the app uses `openPaywall`, which
  * presents unconditionally — and `presentPaywallIfNeeded` has one outcome the
  * others do not: `NOT_PRESENTED`, meaning RevenueCat sees the entitlement
@@ -29,19 +38,14 @@ export function usePremiumGate() {
   const { t } = useTranslation();
   const { presentIfNeeded } = usePaywall();
 
-  const guardPremiumAction = useCallback(
+  const presentPaywallThenRun = useCallback(
     async (action: () => void, source?: string) => {
-      if (isPremium) {
-        action();
-        return;
-      }
-
       const result = await presentIfNeeded({ source });
 
       // NOT_PRESENTED means the entitlement is already held and no paywall was
       // needed; PURCHASED/RESTORED mean it is held now. All three are premium,
       // whatever `usePremium()` still believes — `presentIfNeeded` reconciles
-      // the store entitlement, so the next tap takes the fast path above.
+      // the store entitlement, so the next tap takes the fast path.
       if (
         result === PAYWALL_RESULT.NOT_PRESENTED ||
         result === PAYWALL_RESULT.PURCHASED ||
@@ -58,7 +62,23 @@ export function usePremiumGate() {
       }
       // CANCELLED falls through in silence: the rider closed it on purpose.
     },
-    [isPremium, presentIfNeeded, t],
+    [presentIfNeeded, t],
+  );
+
+  const guardPremiumAction = useCallback(
+    async (action: () => void, source: string | undefined, feature: PremiumFeature): Promise<void> => {
+      if (isPremium) {
+        action();
+        return;
+      }
+
+      openPremiumGateSheet({
+        feature,
+        source: source ?? 'unknown',
+        onContinue: () => void presentPaywallThenRun(action, source),
+      });
+    },
+    [isPremium, presentPaywallThenRun],
   );
 
   return { isPremium, guardPremiumAction };

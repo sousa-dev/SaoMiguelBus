@@ -90,7 +90,13 @@ const styles = StyleSheet.create({
     flex: 1,
     justifyContent: 'flex-end',
   },
-  scrim: { ...StyleSheet.absoluteFillObject },
+  /**
+   * Spelled out rather than spread from `StyleSheet.absoluteFillObject`, which
+   * this version of React Native no longer exports: spreading `undefined` left
+   * the scrim with no position and no size, so it dimmed nothing and swallowed
+   * no taps — every sheet in the app refused to close on a tap outside it.
+   */
+  scrim: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 },
   panel: {
     borderTopLeftRadius: radius.xl,
     borderTopRightRadius: radius.xl,

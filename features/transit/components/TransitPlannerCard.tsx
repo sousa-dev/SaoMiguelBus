@@ -5,6 +5,7 @@ import { ActivityIndicator, Platform, Pressable, StyleSheet, Switch, Text, View 
 import { useTranslation } from 'react-i18next';
 
 import { PremiumSearchCta } from '@/features/ads/components/PremiumSearchCta';
+import { FavoriteSearchesButton } from '@/features/transit/components/FavoriteSearchesButton';
 import { StopPicker } from '@/features/transit/components/StopPicker';
 import { formatDateLabel } from '@/lib/transit-format';
 import { elevation, radius, space, typography } from '@/lib/tokens';
@@ -29,6 +30,8 @@ type TransitPlannerCardProps = {
   onSearch: () => void;
   onDirections: () => void;
   onAllowTransfersChange: (value: boolean) => void;
+  /** Run a search the rider picked from their saved list. */
+  onFavoriteSelect: (origin: string, destination: string) => void;
 };
 
 function parseTime(time: string): Date {
@@ -60,6 +63,7 @@ export function TransitPlannerCard({
   onTimeChange,
   onSearch,
   onDirections,
+  onFavoriteSelect,
   onAllowTransfersChange,
 }: TransitPlannerCardProps) {
   const theme = useAppTheme();
@@ -249,7 +253,9 @@ export function TransitPlannerCard({
 
       <View style={styles.actions}>
         <Pressable
-          onPress={onSearch}
+          // Wrapped, not bare: onPress hands the gesture event to its handler,
+          // and runSearch reads a first argument.
+          onPress={() => onSearch()}
           disabled={!isOnline || searching}
           style={({ pressed }) => [
             styles.searchBtn,
@@ -283,6 +289,8 @@ export function TransitPlannerCard({
           <Route size={20} color={theme.onPrimary} />
         </Pressable>
       </View>
+
+      <FavoriteSearchesButton onSelect={onFavoriteSelect} />
       </View>
     </View>
   );

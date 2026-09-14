@@ -1,30 +1,24 @@
-import { Platform } from 'react-native';
-
-/** Light basemap — OpenStreetMap raster tiles (no API key). */
+/**
+ * Basemap tiles — OpenStreetMap raster, no API key, every platform and theme.
+ *
+ * Android used to point at CARTO because tile.openstreetmap.org rejected
+ * react-native-maps' okhttp User-Agent. Android maps have since moved to a
+ * Leaflet WebView, which sends a normal browser UA that OSM accepts — and CARTO
+ * now watermarks keyless requests with "API KEY REQUIRED". Dark mode is a CSS
+ * filter over the same tiles (see `leaflet-map-html.ts`), since OSM publishes no
+ * dark tile set.
+ *
+ * If OSM ever rate-limits the app, this file and the tile layer in
+ * `leaflet-map-html.ts` are the only places to swap in another raster provider.
+ */
 export const OSM_TILE_URL = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
 
-/**
- * Android light tiles — CARTO voyager (OSM data).
- * tile.openstreetmap.org often blocks react-native-maps' default okhttp User-Agent on Android.
- */
-export const ANDROID_LIGHT_TILE_URL =
-  'https://basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png';
+export const OSM_ATTRIBUTION = '© OpenStreetMap contributors';
 
-/** Dark basemap — CARTO dark_all (OSM data, no API key). */
-export const CARTO_DARK_TILE_URL = 'https://basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png';
-
-export function mapTileUrl(isDark: boolean): string {
-  if (isDark) {
-    return CARTO_DARK_TILE_URL;
-  }
-  return Platform.OS === 'android' ? ANDROID_LIGHT_TILE_URL : OSM_TILE_URL;
+export function mapTileUrl(_isDark: boolean): string {
+  return OSM_TILE_URL;
 }
 
-export function mapTileAttribution(isDark: boolean): string {
-  if (isDark) {
-    return '© OpenStreetMap © CARTO';
-  }
-  return Platform.OS === 'android'
-    ? '© OpenStreetMap © CARTO'
-    : '© OpenStreetMap contributors';
+export function mapTileAttribution(_isDark: boolean): string {
+  return OSM_ATTRIBUTION;
 }

@@ -7,7 +7,7 @@
  * ```
  * tap bell
  *   → armed?  → disarm immediately, never gated
- *   → guardPremiumAction  → paywall for free riders
+ *   → guardPremiumAction  → explainer sheet, then paywall for free riders
  *   → preference sheet    → the rider chooses what they want
  *   → permissionGate()
  *       ├─ granted  → arm
@@ -107,7 +107,7 @@ export function useNotifyBell(options: {
     void guardPremiumAction(() => {
       trackSheetOpen('journey', isPremium);
       setSheetVisible(true);
-    }, source);
+    }, source, 'notify');
   }, [armed, track, clearTrackNotifications, clearNotice, guardPremiumAction, source, isPremium]);
 
   const applyArm = useCallback(

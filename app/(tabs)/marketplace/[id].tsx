@@ -215,6 +215,7 @@ export default function ProviderDetailScreen() {
             <OsmMapView
               style={styles.map}
               scrollEnabled={false}
+              autoUserLocation={false}
               initialRegion={coordinateToRegion({ lat: p.latitude!, lng: p.longitude! })}
             >
               <Marker coordinate={{ latitude: p.latitude!, longitude: p.longitude! }} />
