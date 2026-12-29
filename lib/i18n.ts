@@ -12,11 +12,14 @@ import uk from '@/locales/uk.json';
 import zh from '@/locales/zh.json';
 
 import { staticIslandConfig } from '@/config/island';
+import { normalizeLocaleCode, pickInitialLocale } from '@/lib/device-locale';
 import { saveLocale } from '@/lib/locale-prefs';
 
-// Portuguese-first: `pt` is the source-of-truth catalog and the global fallback
-// for any missing key in any other locale (see SDD 02 §7).
-export const FALLBACK_LOCALE = 'pt';
+// A key missing from the active catalog is looked up in English first, then in
+// Portuguese. `pt` stays the source-of-truth catalog (see SDD 02 §7) and
+// `__tests__/lib/locale-parity.test.ts` keeps every catalog on its exact key
+// set, so neither fallback can end in a raw key on screen.
+export const FALLBACK_LOCALES = ['en', 'pt'] as const;
 
 // All shipped translation catalogs (shared across islands).
 // Add a language: drop a `locales/<code>.json` keyed identically to `pt.json`,
@@ -47,10 +50,7 @@ export const LANGUAGE_NAMES: Record<string, string> = {
   pl: 'Polski',
 };
 
-/** BCP-47 tag → base language code (`pt-PT` → `pt`). */
-export function normalizeLocaleCode(code: string): string {
-  return code.split(/[-_]/)[0]?.toLowerCase() ?? code;
-}
+export { normalizeLocaleCode };
 
 export function isSupportedLocale(code: string): boolean {
   return normalizeLocaleCode(code) in resources;
@@ -82,15 +82,21 @@ export function isActiveLocale(active: string, code: string): boolean {
   return normalizeLocaleCode(active) === normalizeLocaleCode(code);
 }
 
-const deviceLocale = Localization.getLocales()[0]?.languageCode ?? FALLBACK_LOCALE;
-const initialLng = staticIslandConfig.locales.includes(deviceLocale)
-  ? deviceLocale
-  : staticIslandConfig.defaultLocale;
+// Boot language: the first language on the device's ordered preference list
+// that the app ships, else English (see lib/device-locale.ts). A language saved
+// in Settings is applied after this, in app/_layout.tsx, and overrides it.
+const deviceLocales = Localization.getLocales().map(
+  (locale) => locale.languageCode ?? locale.languageTag,
+);
+const initialLng = pickInitialLocale(
+  deviceLocales,
+  staticIslandConfig.locales.filter(isSupportedLocale),
+);
 
 void i18n.use(initReactI18next).init({
   resources,
   lng: initialLng,
-  fallbackLng: FALLBACK_LOCALE,
+  fallbackLng: FALLBACK_LOCALES,
   interpolation: { escapeValue: false },
 });
 
