@@ -1,8 +1,8 @@
 import { useRouter } from 'expo-router';
 import * as Haptics from 'expo-haptics';
-import { Ban, Clock, Crown } from 'lucide-react-native';
+import { Clock, Crown } from 'lucide-react-native';
 import React, { useEffect } from 'react';
-import { Platform, Pressable, StyleSheet, Text, type TextStyle, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, Text, type TextStyle } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { useAdFreeWindow } from '@/features/ads/hooks/useAdFreeWindow';
@@ -62,7 +62,15 @@ function HeaderPillLabel({ label, color }: { label: string; color: string }) {
   );
 }
 
-/** Header pill only — modal lives in {@link AdFreeRewardModalHost}. */
+/** Logged once per app launch, so taps on the pill can be read against how often it was seen. */
+let headerCtaImpressionLogged = false;
+
+/**
+ * Header pill. For a free rider it always opens the paywall: the rewarded
+ * "ad-free for 15 minutes" offer lives in the sidebar, because offering it here
+ * took the only always-visible premium button away from the paywall.
+ * The ad-free status modal lives in {@link AdFreeRewardModalHost}.
+ */
 export function PremiumHeaderButton({
   standardCtaIndex,
 }: {
@@ -74,15 +82,16 @@ export function PremiumHeaderButton({
   const isPremium = usePremium();
   const { openPaywall } = usePaywall();
   const { isAdFreeActive, remainingMs } = useAdFreeWindow();
-  const { openModal, openStatusModal, isRewardOfferAvailable } = useRewardedAdFree('header');
-  const removeAdsLabel = t('removeAdsButton');
+  const { openStatusModal } = useRewardedAdFree('header');
   const compactLabel = t('premiumHeaderButton');
 
   useEffect(() => {
-    if (!isPremium && !isAdFreeActive && isRewardOfferAvailable) {
-      track('ads', 'reward_header_impression', { source: 'transit_header' });
+    if (isPremium || isAdFreeActive || headerCtaImpressionLogged) {
+      return;
     }
-  }, [isAdFreeActive, isPremium, isRewardOfferAvailable]);
+    headerCtaImpressionLogged = true;
+    track('premium', 'cta_impression', { source: 'header' });
+  }, [isAdFreeActive, isPremium]);
 
   if (isPremium) {
     const label = t('premiumHeaderButtonActive');
@@ -153,50 +162,6 @@ export function PremiumHeaderButton({
     );
   }
 
-  if (isRewardOfferAvailable) {
-    const label = removeAdsLabel;
-    const displayLabel = resolveHeaderDisplayLabel(label, compactLabel);
-    const freeBadge = t('adsAdFreeSidebarBadge');
-    const iconColor = theme.accent;
-    const textColor = iconColor;
-
-    return (
-      <View style={styles.pillWrap} accessibilityElementsHidden>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={`${label}, ${freeBadge}`}
-          onPress={() => {
-            if (Platform.OS !== 'web') {
-              void Haptics.selectionAsync();
-            }
-            openModal();
-          }}
-          style={({ pressed }) => [
-            styles.pill,
-            styles.pillUpsell,
-            styles.pillWithBadge,
-            resolveHeaderPillPadding(displayLabel),
-            {
-              backgroundColor: withAlpha(theme.accent, theme.isDark ? 0.18 : 0.1),
-              borderColor: theme.accent,
-              opacity: pressed ? 0.88 : 1,
-            },
-          ]}
-        >
-          <Ban size={iconSize.sm} color={iconColor} strokeWidth={2.25} />
-          <HeaderPillLabel label={displayLabel} color={textColor} />
-        </Pressable>
-        <View
-          style={[styles.cornerBadge, { backgroundColor: theme.accent, borderColor: theme.surface }]}
-          accessibilityElementsHidden
-          importantForAccessibility="no-hide-descendants"
-        >
-          <Text style={[styles.cornerBadgeText, { color: theme.onAccent }]}>{freeBadge}</Text>
-        </View>
-      </View>
-    );
-  }
-
   const cta = standardHeaderCtaContent(t, standardCtaIndex);
   const displayLabel = resolveHeaderDisplayLabel(cta.label, cta.compactLabel);
   const iconColor = theme.accent;
@@ -231,9 +196,6 @@ export function PremiumHeaderButton({
 }
 
 const styles = StyleSheet.create({
-  pillWrap: {
-    position: 'relative',
-  },
   pill: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -244,9 +206,6 @@ const styles = StyleSheet.create({
     maxWidth: HEADER_PILL_MAX_WIDTH,
     minWidth: 0,
   },
-  pillWithBadge: {
-    paddingRight: space.sm,
-  },
   pillActive: { borderWidth: StyleSheet.hairlineWidth },
   pillIconOnly: {
     paddingHorizontal: space.sm,
@@ -254,19 +213,4 @@ const styles = StyleSheet.create({
   },
   pillUpsell: { borderWidth: 1 },
   label: { flexShrink: 1 },
-  cornerBadge: {
-    position: 'absolute',
-    top: -5,
-    right: -2,
-    paddingHorizontal: 5,
-    paddingVertical: 1,
-    borderRadius: radius.sm,
-    borderWidth: 1.5,
-  },
-  cornerBadgeText: {
-    fontSize: 9,
-    fontWeight: '800',
-    letterSpacing: 0.2,
-    textTransform: 'uppercase',
-  },
 });

@@ -14,35 +14,20 @@ const base = {
 };
 
 describe('shouldOpenPaywallAfterInterstitial', () => {
-  it('is a coin flip', () => {
-    assert.equal(POST_INTERSTITIAL_PAYWALL_PROBABILITY, 0.5);
+  // The automatic paywall is switched off: purchases come from riders who tap
+  // a premium feature, not from a paywall that opens by itself after an ad.
+  it('is switched off', () => {
+    assert.equal(POST_INTERSTITIAL_PAYWALL_PROBABILITY, 0);
   });
 
-  it('opens on a winning roll after a real ad', () => {
-    assert.equal(
-      shouldOpenPaywallAfterInterstitial({
-        ...base,
-        randomValue: POST_INTERSTITIAL_PAYWALL_PROBABILITY - 0.01,
-      }),
-      true,
-    );
-  });
-
-  it('stays closed on a losing roll', () => {
-    assert.equal(
-      shouldOpenPaywallAfterInterstitial({
-        ...base,
-        randomValue: POST_INTERSTITIAL_PAYWALL_PROBABILITY,
-      }),
-      false,
-    );
-    assert.equal(
-      shouldOpenPaywallAfterInterstitial({
-        ...base,
-        randomValue: POST_INTERSTITIAL_PAYWALL_PROBABILITY + 0.01,
-      }),
-      false,
-    );
+  it('never opens, whatever the roll', () => {
+    const rolls = 1000;
+    for (let i = 0; i < rolls; i += 1) {
+      assert.equal(
+        shouldOpenPaywallAfterInterstitial({ ...base, randomValue: i / rolls }),
+        false,
+      );
+    }
   });
 
   it('never opens for premium users', () => {
@@ -66,16 +51,5 @@ describe('shouldOpenPaywallAfterInterstitial', () => {
       shouldOpenPaywallAfterInterstitial({ ...base, showedRealAd: false, randomValue: 0 }),
       false,
     );
-  });
-
-  it('is roughly even across many rolls', () => {
-    let opened = 0;
-    const rolls = 1000;
-    for (let i = 0; i < rolls; i += 1) {
-      if (shouldOpenPaywallAfterInterstitial({ ...base, randomValue: i / rolls })) {
-        opened += 1;
-      }
-    }
-    assert.equal(opened, rolls * POST_INTERSTITIAL_PAYWALL_PROBABILITY);
   });
 });

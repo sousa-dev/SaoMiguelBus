@@ -1,5 +1,12 @@
-/** Chance the paywall opens by itself once a full-screen ad is dismissed. */
-export const POST_INTERSTITIAL_PAYWALL_PROBABILITY = 0.5;
+/**
+ * Chance the paywall opens by itself once a full-screen ad is dismissed.
+ *
+ * Off (0). At 0.5 this was 86% of all native paywall views and almost none of
+ * the purchases, which come from riders who tap a premium feature or the header
+ * button. Raise it only as a measured test, read on `billing` / `paywall_result`
+ * by `source`.
+ */
+export const POST_INTERSTITIAL_PAYWALL_PROBABILITY: number = 0;
 
 export type PostInterstitialPaywallInput = {
   isPremium: boolean;
@@ -17,8 +24,9 @@ export type PostInterstitialPaywallInput = {
  *
  * Replaces the unconditional {@link PremiumUpsellModal} that used to chain onto
  * every interstitial close — the "close one ad, get another" pattern users
- * complained about. Now it is a coin flip, and when it wins the user lands on
- * the real paywall instead of an extra modal that only links to it.
+ * complained about. It is a roll against
+ * {@link POST_INTERSTITIAL_PAYWALL_PROBABILITY}; a winning roll lands on the real
+ * paywall instead of an extra modal that only links to it.
  *
  * The variant (resident vs tourist) is resolved by `usePaywall` from the
  * personalization store, so callers just present it.

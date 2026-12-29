@@ -8,6 +8,10 @@ import {
   resolveOfferingForVariant,
   resolvePaywallVariant,
 } from '@/features/premium/lib/paywall-offering';
+import {
+  buildPaywallResultEvent,
+  type PaywallResultPackage,
+} from '@/features/premium/lib/paywall-result';
 import { requestSaveSubscriptionPrompt } from '@/features/premium/lib/save-subscription-prompt';
 import { track } from '@/lib/analytics';
 import { useAuthStore } from '@/lib/auth-store';
@@ -41,6 +45,16 @@ function trackPaywallOpen(
   });
 }
 
+/** What was on screen, so the outcome can be logged against it. */
+type PaywallPresentation = {
+  mode: 'explicit' | 'if_needed';
+  source: string | undefined;
+  variant: PaywallVariant;
+  offeringId: string;
+  packages: PaywallResultPackage[];
+  openedAt: number;
+};
+
 async function resolvePresentOffering(variant: PaywallVariant) {
   const offerings = await Purchases.getOfferings();
   return resolveOfferingForVariant(offerings, variant);
@@ -61,7 +75,8 @@ export function usePaywall() {
   const reconcile = useReconcileEntitlement();
 
   const afterPaywallResult = useCallback(
-    async (result: PAYWALL_RESULT | null) => {
+    async (result: PAYWALL_RESULT | null, presentation: PaywallPresentation) => {
+      let purchasedProductId: string | null = null;
       // NOT_PRESENTED is reconciled too, and that is the point: it means the
       // native SDK sees an entitlement the app does not, so refreshing here is
       // what closes the gap rather than leaving the two disagreeing every tap.
@@ -71,10 +86,28 @@ export function usePaywall() {
         result === PAYWALL_RESULT.NOT_PRESENTED
       ) {
         const info = await Purchases.getCustomerInfo();
+        purchasedProductId =
+          info.entitlements.active[PREMIUM_ENTITLEMENT_ID]?.productIdentifier ?? null;
         await reconcile(info);
         if (result === PAYWALL_RESULT.PURCHASED && !useAuthStore.getState().token) {
           requestSaveSubscriptionPrompt();
         }
+      }
+
+      // How the paywall ended, per entry point: the only place a native purchase
+      // (or a cancel) is recorded with the source that led to it.
+      const event = buildPaywallResultEvent({
+        result,
+        mode: presentation.mode,
+        source: presentation.source,
+        variant: presentation.variant,
+        offeringId: presentation.offeringId,
+        openMs: Date.now() - presentation.openedAt,
+        purchasedProductId,
+        packages: presentation.packages,
+      });
+      if (event) {
+        track('billing', 'paywall_result', event);
       }
       return result;
     },
@@ -94,9 +127,18 @@ export function usePaywall() {
 
     try {
       const offering = await resolvePresentOffering(variant);
-      trackPaywallOpen('explicit', options?.source, variant, offering?.identifier ?? 'default');
+      const offeringId = offering?.identifier ?? 'default';
+      trackPaywallOpen('explicit', options?.source, variant, offeringId);
+      const openedAt = Date.now();
       const result = await RevenueCatUI.presentPaywall(offering ? { offering } : {});
-      return afterPaywallResult(result);
+      return afterPaywallResult(result, {
+        mode: 'explicit',
+        source: options?.source,
+        variant,
+        offeringId,
+        packages: offering?.availablePackages ?? [],
+        openedAt,
+      });
     } catch (error) {
       logger.error('Paywall: present failed', error);
       return null;
@@ -116,14 +158,23 @@ export function usePaywall() {
 
     try {
       const offering = await resolvePresentOffering(variant);
+      const offeringId = offering?.identifier ?? 'default';
+      const openedAt = Date.now();
       const result = await RevenueCatUI.presentPaywallIfNeeded({
         requiredEntitlementIdentifier: PREMIUM_ENTITLEMENT_ID,
         ...(offering ? { offering } : {}),
       });
       if (result != null && result !== PAYWALL_RESULT.NOT_PRESENTED) {
-        trackPaywallOpen('if_needed', options?.source, variant, offering?.identifier ?? 'default');
+        trackPaywallOpen('if_needed', options?.source, variant, offeringId);
       }
-      return afterPaywallResult(result);
+      return afterPaywallResult(result, {
+        mode: 'if_needed',
+        source: options?.source,
+        variant,
+        offeringId,
+        packages: offering?.availablePackages ?? [],
+        openedAt,
+      });
     } catch (error) {
       logger.error('Paywall: presentIfNeeded failed', error);
       return null;

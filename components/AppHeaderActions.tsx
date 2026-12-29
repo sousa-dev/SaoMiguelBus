@@ -36,7 +36,7 @@ export function AppHeaderActions() {
   const isPremium = usePremium();
   const { openPaywall } = usePaywall();
   const { isAdFreeActive, remainingMs } = useAdFreeWindow();
-  const { openModal, openStatusModal, isRewardOfferAvailable } = useRewardedAdFree('header');
+  const { openStatusModal } = useRewardedAdFree('header');
   const standardCtaIndex = useCyclingStandardHeaderCta();
 
   const [containerWidth, setContainerWidth] = useState<number | null>(null);
@@ -46,7 +46,7 @@ export function AppHeaderActions() {
   useEffect(() => {
     setUseOverflowMenu(false);
     setContentWidth(0);
-  }, [windowWidth, isPremium, isAdFreeActive, isRewardOfferAvailable, remainingMs, standardCtaIndex, t]);
+  }, [windowWidth, isPremium, isAdFreeActive, remainingMs, standardCtaIndex, t]);
 
   useEffect(() => {
     if (containerWidth == null || contentWidth === 0) {
@@ -73,9 +73,6 @@ export function AppHeaderActions() {
         });
         return { text: label, onPress: () => openStatusModal() };
       }
-      if (isRewardOfferAvailable) {
-        return { text: t('removeAdsButton'), onPress: () => openModal() };
-      }
       return {
         text: standardHeaderCtaLabel(t, standardCtaIndex),
         onPress: () => {
@@ -99,8 +96,6 @@ export function AppHeaderActions() {
   }, [
     isAdFreeActive,
     isPremium,
-    isRewardOfferAvailable,
-    openModal,
     openPaywall,
     openStatusModal,
     remainingMs,

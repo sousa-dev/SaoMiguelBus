@@ -15,7 +15,7 @@ import { usePremium } from '@/lib/premium-store';
  *
  * - Premium → run the action immediately.
  * - Free (signed in or not) → open the premium gate explainer sheet, which
- *   says what the feature does and is marked as premium. Its single Continue
+ *   says what the feature does and is marked as premium. Its Continue
  *   button then presents the RevenueCat paywall (`presentIfNeeded`).
  *
  * The explainer exists so the paywall never feels like a bait-and-switch: the

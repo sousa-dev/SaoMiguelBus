@@ -32,6 +32,13 @@ export function PremiumGateSheetHost() {
     close();
   }, [close, feature, source]);
 
+  // Backing out: nothing is pending, so neither dismissal path opens the paywall.
+  const onClose = useCallback(() => {
+    track('premium', 'gate_explainer_dismiss', { feature, source });
+    pendingRef.current = null;
+    close();
+  }, [close, feature, source]);
+
   const runPending = useCallback(() => {
     if (usePremiumGateSheetStore.getState().open) {
       return;
@@ -64,5 +71,13 @@ export function PremiumGateSheetHost() {
     return null;
   }
 
-  return <PremiumGateSheet visible={open} feature={feature} onContinue={onContinue} onDismiss={runPending} />;
+  return (
+    <PremiumGateSheet
+      visible={open}
+      feature={feature}
+      onContinue={onContinue}
+      onClose={onClose}
+      onDismiss={runPending}
+    />
+  );
 }

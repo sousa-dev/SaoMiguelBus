@@ -13,14 +13,17 @@ type Props = {
   visible: boolean;
   feature: PremiumFeature;
   onContinue: () => void;
+  /** The rider closed the sheet (close button, scrim tap, Android back) without continuing. */
+  onClose: () => void;
   onDismiss: () => void;
 };
 
 /**
- * "What this does" explainer shown to free riders before the paywall. Not
- * dismissable: the only way out is Continue, which hands over to the paywall.
+ * "What this does" explainer shown to free riders before the paywall. Continue
+ * hands over to the paywall; closing the sheet backs out without one, so the
+ * share of riders who continue measures interest rather than a forced step.
  */
-export function PremiumGateSheet({ visible, feature, onContinue, onDismiss }: Props) {
+export function PremiumGateSheet({ visible, feature, onContinue, onClose, onDismiss }: Props) {
   const theme = useAppTheme();
   const { t } = useTranslation();
   const copy = PREMIUM_FEATURE_COPY[feature];
@@ -28,9 +31,8 @@ export function PremiumGateSheet({ visible, feature, onContinue, onDismiss }: Pr
   return (
     <Sheet
       visible={visible}
-      onClose={() => {}}
+      onClose={onClose}
       onDismiss={onDismiss}
-      dismissable={false}
       scrollable={false}
       title={t(copy.title)}
     >
