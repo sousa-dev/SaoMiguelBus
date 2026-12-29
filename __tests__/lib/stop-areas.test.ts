@@ -71,11 +71,11 @@ describe('groupStopsIntoAreas — real data, pinned against the shared fixture',
   const stops = stopsFrom(names);
   const areas = groupStopsIntoAreas(stops);
 
-  it('matches the backend’s real counts: 814 names, 79 areas, 778 covered', () => {
+  it('matches the backend’s real counts: 814 names, 84 areas, 794 covered', () => {
     assert.equal(names.length, 814);
-    assert.equal(areas.size, 79);
+    assert.equal(areas.size, 84);
     const covered = [...areas.values()].reduce((sum, members) => sum + members.length, 0);
-    assert.equal(covered, 778);
+    assert.equal(covered, 794);
   });
 
   it('Capelas has 37 members', () => {
@@ -90,21 +90,18 @@ describe('groupStopsIntoAreas — real data, pinned against the shared fixture',
     assert.equal(largest.length, 47);
   });
 
-  it('single-member "areas" are excluded — no grouping benefit', () => {
-    assert.equal(areas.has('Achadinha'), false);
-    assert.equal(areas.has('Algarvia'), false);
-  });
-
-  it('collision-excluded areas are absent: AFLITOS, VÁRZEA, ACHADINHA, ALGARVIA, RIBEIRA FUNDA', () => {
-    for (const excluded of ['Aflitos', 'Várzea', 'Achadinha', 'Algarvia', 'Ribeira Funda']) {
-      assert.equal(areas.has(excluded), false, excluded);
+  it('a stop named like its village belongs to it', () => {
+    for (const name of ['Aflitos', 'Várzea', 'Achadinha', 'Algarvia', 'Ribeira Funda']) {
+      const members = areas.get(name) ?? [];
+      assert.ok(members.length >= 2, name);
+      assert.equal(members[0].name, name, 'and comes first');
     }
   });
 
   it('every member actually belongs under its key', () => {
     for (const [key, members] of areas) {
       for (const member of members) {
-        assert.equal(deriveAreaKey(member.name), key, member.name);
+        assert.equal(deriveAreaKey(member.name) ?? member.name, key, member.name);
       }
     }
   });
@@ -121,22 +118,29 @@ describe('groupStopsIntoAreas — real data, pinned against the shared fixture',
   });
 });
 
-describe('groupStopsIntoAreas — collision exclusion, isolated fixtures', () => {
-  it('a bare stop blocks its own area key', () => {
+describe('groupStopsIntoAreas — membership, isolated fixtures', () => {
+  it('a bare stop joins its village', () => {
     const areas = groupStopsIntoAreas(
-      stopsFrom(['AFLITOS', 'AFLITOS (ESCOLA)', 'AFLITOS (IGREJA)']),
+      stopsFrom(['AFLITOS (ESCOLA)', 'AFLITOS', 'AFLITOS (IGREJA)']),
     );
-    assert.equal(areas.has('AFLITOS'), false);
+    assert.deepEqual(
+      areas.get('AFLITOS')?.map((stop) => stop.name),
+      ['AFLITOS', 'AFLITOS (ESCOLA)', 'AFLITOS (IGREJA)'],
+    );
   });
 
-  it('the exclusion is accent- and case-folded (foldStopName, not a bare match)', () => {
+  it('joins whatever its accents and case (foldStopName, not a bare match)', () => {
     const areas = groupStopsIntoAreas(
       stopsFrom(['Água Retorta', 'AGUA RETORTA (PORTO)', 'AGUA RETORTA (PRAIA)']),
     );
-    assert.equal(areas.size, 0);
+    assert.equal(areas.get('AGUA RETORTA')?.length, 3);
   });
 
-  it('without a colliding bare stop, the area forms normally', () => {
+  it('a bare stop alone is not a village', () => {
+    assert.equal(groupStopsIntoAreas(stopsFrom(['AGRILOJA'])).size, 0);
+  });
+
+  it('landmarks alone form a village', () => {
     const areas = groupStopsIntoAreas(stopsFrom(['CAPELAS (IGREJA)', 'CAPELAS (MOAGEM)']));
     assert.equal(areas.get('CAPELAS')?.length, 2);
   });

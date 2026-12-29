@@ -158,12 +158,11 @@ function formatSeconds(seconds: number): string {
  * Every stop-name key the query resolves to.
  *
  * Offline has no server to ask, so it resolves "Capelas" to the whole village
- * itself — mirroring the server's own precedence (`_resolve_stop_ids`): an
- * exact stop name always wins first, so a query naming one specific landmark
- * is never widened into its village's union. Only when nothing matches
- * exactly is the query tried against `lib/stop-areas.ts`'s village grouping
- * (the SAME module the picker's sections use — one implementation, not a
- * third divergent one). No prefix fallback: offline never had one before
+ * itself — mirroring the server (`resolve_stop_ids`): a village name means
+ * every stop in the village, also when one stop has exactly that name, while a
+ * query naming one specific landmark is never widened. The village grouping is
+ * `lib/stop-areas.ts`, the SAME module the picker's sections use — one
+ * implementation, not a third divergent one. No prefix fallback: offline never had one before
  * areas existed either, and adding one now would be scope this feature
  * didn't ask for.
  *
@@ -176,19 +175,16 @@ function formatSeconds(seconds: number): string {
  * the established key domain coherent, not papering over a mismatch.
  */
 function resolveKeys(query: string, stops: OfflineStopV2[]): Set<string> {
-  const exactKey = normalizeStopKey(query);
-  const hasExactStop = stops.some((stop) => normalizeStopKey(stop.name) === exactKey);
-  if (hasExactStop) {
-    return new Set([exactKey]);
-  }
-
+  // A village first: its key never equals a "Village (Landmark)" name, so this
+  // only decides what a bare name means, and it means the whole village.
   const members = findAreaByQuery(groupStopsIntoAreas(stops), query);
   if (members) {
     return new Set(members.map((member) => normalizeStopKey(member.name)));
   }
 
-  // No match either way -- selectPair naturally finds nothing for this key.
-  return new Set([exactKey]);
+  // One stop by its exact name. An unknown name matches no stop, and
+  // selectPair naturally finds nothing for it.
+  return new Set([normalizeStopKey(query)]);
 }
 
 function sequencedRow(row: OfflineRouteRowV2, stops: OfflineStopV2[]): SequencedStop[] {

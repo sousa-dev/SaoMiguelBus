@@ -40,28 +40,27 @@ export function deriveAreaKey(name: string): string | null {
  * Map a RAW village key (as it should be DISPLAYED — e.g. "CAPELAS", not
  * folded) to every stop sharing it.
  *
- * Two rules, both load-bearing, mirroring the backend exactly:
+ * Mirrors the backend exactly:
  *
- *   - Only keys with 2+ members are offered. A single stop whose name happens
+ *   - A stop named just like the village belongs to it, and comes first.
+ *     "Ponta Garça" is one pole of a village of 41, and a rider who types that
+ *     name means the village. That stop used to keep the name for itself and
+ *     hide the others.
+ *   - Only villages with 2+ stops are offered. A single stop whose name happens
  *     to have a "(" suffix gains nothing from being called an "area" — the
  *     existing exact/prefix stop lookup already finds it.
- *   - A key is dropped entirely if some OTHER stop's name, exactly and on its
- *     own, equals that key once folded. There is no way for "Aflitos" to mean
- *     "the one bare stop" from one tap and "the whole village" from another,
- *     so where that ambiguity would exist, the area is not offered and the
- *     bare stop keeps its existing, precise, unchanged behaviour.
  *
  * Folding (via `foldStopName`, NOT `foldForSearch` — this is a STRUCTURAL
  * comparison, and only `foldStopName` strips hyphens the way the backend's
  * `clean_string` does) happens BEFORE grouping, not after: two raw keys that
  * only differ by accent or case must land in the same bucket first, or each
- * looks like a lone, sub-2 singleton and both get dropped.
+ * looks like a lone singleton and both get dropped.
  */
 export function groupStopsIntoAreas<T extends { name: string }>(
   stops: T[],
 ): Map<string, T[]> {
   const byFoldedKey = new Map<string, { rawKey: string; members: T[] }>();
-  const bareFoldedNames = new Set<string>();
+  const bareStops = new Map<string, T[]>();
 
   for (const stop of stops) {
     const key = deriveAreaKey(stop.name);
@@ -74,14 +73,16 @@ export function groupStopsIntoAreas<T extends { name: string }>(
         byFoldedKey.set(folded, { rawKey: key, members: [stop] });
       }
     } else {
-      bareFoldedNames.add(foldStopName(stop.name));
+      const folded = foldStopName(stop.name);
+      bareStops.set(folded, [...(bareStops.get(folded) ?? []), stop]);
     }
   }
 
   const areas = new Map<string, T[]>();
   for (const [folded, { rawKey, members }] of byFoldedKey) {
-    if (members.length >= 2 && !bareFoldedNames.has(folded)) {
-      areas.set(rawKey, members);
+    const village = [...(bareStops.get(folded) ?? []), ...members];
+    if (village.length >= 2) {
+      areas.set(rawKey, village);
     }
   }
   return areas;

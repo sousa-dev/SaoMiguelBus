@@ -68,7 +68,7 @@ export type StopListEntry<T> =
  * depend on the query — then each stop is visited once: a stop with no area
  * becomes a plain entry if it matches; a stop WITH an area triggers that
  * area's entry exactly once (first-seen), filtering its members by the same
- * query. Every member's name is structurally `key + ' (' + ...`, so a query
+ * query. Every member's name is the key, or starts with `key + ' ('`, so a query
  * that matches the area name transitively matches every member too — no
  * special case needed for "typed the village, see everything" vs "typed a
  * landmark word only some villages contain, see only those."

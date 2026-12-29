@@ -35,9 +35,8 @@ const STOPS = [
   // Across town: inside the same village, far outside walking range.
   { id: 5, name: 'OUTRO SITIO', latitude: HUB.latitude + 0.02, longitude: HUB.longitude },
   { id: 6, name: 'CAPELAS (ESCOLA)', latitude: CAPELAS.latitude + 0.002, longitude: CAPELAS.longitude },
-  // A destination village with NO bare "Nordeste" stop, so the query resolves as
-  // an AREA. `resolveKeys` gives an exact name match precedence, and real
-  // AzoresBus data has no bare village names — only "VILLAGE (LANDMARK)".
+  // A destination village with NO stop called just "Nordeste": the ordinary
+  // shape, "VILLAGE (LANDMARK)" for every stop.
   { id: 8, name: 'NORDESTE (IGREJA)', latitude: 37.82, longitude: -25.14 },
   { id: 9, name: 'NORDESTE (CENTRO)', latitude: 37.822, longitude: -25.142 },
 ];
@@ -227,10 +226,18 @@ describe('offlineJourneySearchV2 — faults found on production data', () => {
   it('drops a 2-minute hop bolted onto a 5-hour wait', () => {
     // Production: ride 00h53 -> 00h55, wait 5h29, then take the 06h24.
     const hop = row(6, '215', [[1, 0, 53], [4, 0, 55]]);
-    const onward = row(7, '218', [[4, 6, 24], [2, 6, 58]]);
+    const onward = row(7, '218', [[4, 6, 24], [3, 6, 58]]);
 
-    const journeys = search([hop, onward], 'Capelas (Igreja)', 'Ponta Delgada');
+    const journeys = search([hop, onward], 'Capelas (Igreja)', 'Furnas');
     assert.deepEqual(journeys.map((j) => j.transfers), []);
+  });
+
+  it('finds a bus to any stop of a village that also has a stop with its name', () => {
+    // PONTA DELGADA is stop 2 here; this bus only reaches (TERMINAL), stop 4.
+    const direct = row(6, '215', [[1, 8, 0], [4, 8, 40]]);
+
+    assert.equal(search([direct], 'Capelas (Igreja)', 'Ponta Delgada').length, 1);
+    assert.deepEqual(search([row(7, '215', [[1, 8, 0], [2, 8, 40]])], 'Capelas (Igreja)', 'Ponta Delgada (Terminal)'), []);
   });
 
   it('keeps a long wait when the ride is long too', () => {

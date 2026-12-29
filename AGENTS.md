@@ -60,6 +60,7 @@ Read the exact versioned docs at https://docs.expo.dev/versions/v56.0.0/ before 
 ## Transit search: when it runs, and "Did you mean ...?"
 
 - Editing a stop box after a search does **not** search again until the text is a known stop or village (`lib/known-place.ts`), or the rider presses Search. Without this, every keystroke was a search and an analytics event.
+- **A village name means every stop in the village**, also when one stop has exactly that name (`Ponta Garça`); naming a landmark means that one stop. `groupStopsIntoAreas` mirrors the API's `build_area_index` and the webapp's copy, pinned against the same fixture: change all three together.
 - When the API returns `suggestions` (a name it did not recognise), `DidYouMean` replaces the "no routes" message. Online only. Events: `transit` / `did_you_mean_impression`, `did_you_mean_click`.
 - **"Other ways to get around" card** (`TransitAlternativesCard`): under an empty result, for visitors only (persona `tourist`, or app language not Portuguese). It links only screens that exist in the app. Events: `transit` / `alternatives_card_impression`, `alternatives_card_click`.
 
