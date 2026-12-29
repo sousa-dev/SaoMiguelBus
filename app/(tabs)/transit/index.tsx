@@ -6,6 +6,8 @@ import { useTranslation } from 'react-i18next';
 
 import { Screen } from '@/components/Screen';
 import { EmptyState } from '@/components/ui/StateView';
+import { buildKnownPlaces } from '@/lib/known-place';
+import { foldStopName } from '@/lib/stop-match';
 import { space } from '@/lib/tokens';
 import { Bus, Clock, Shuffle } from 'lucide-react-native';
 
@@ -16,6 +18,7 @@ import { AdViewportProvider, useAdViewportSource } from '@/features/ads/lib/ad-v
 import { ActiveTrackingSection } from '@/features/transit/components/ActiveTrackingSection';
 import { HopOnHopOffCtaRow } from '@/features/hop-on-hop-off/components/HopOnHopOffCtaRow';
 import { useHopOnHopOffPromo } from '@/features/hop-on-hop-off/hooks/useHopOnHopOffPromo';
+import { DidYouMean } from '@/features/transit/components/DidYouMean';
 import { MinibusTransitLink } from '@/features/transit/components/MinibusTransitLink';
 import { TransitPricesLink } from '@/features/transit/components/TransitPricesLink';
 import { PinnedRoutesSection } from '@/features/transit/components/PinnedRoutesSection';
@@ -25,6 +28,7 @@ import { ScheduleChangeBanner } from '@/features/transit/components/ScheduleChan
 import { ServiceAnnouncementPrompt } from '@/features/transit/components/ServiceAnnouncementPrompt';
 import { SchedulePreviewStrip } from '@/features/transit/components/SchedulePreviewNotice';
 import { RouteWeatherGrid } from '@/features/transit/components/RouteWeatherGrid';
+import { TransitAlternativesCard } from '@/features/transit/components/TransitAlternativesCard';
 import { TransitInstructionCard } from '@/features/transit/components/TransitInstructionCard';
 import { TransitPlannerCard } from '@/features/transit/components/TransitPlannerCard';
 import { TransitWebShell } from '@/features/transit/components/TransitWebShell';
@@ -418,6 +422,28 @@ export default function TransitScreen() {
     void queryClient.invalidateQueries({ queryKey: ['ad', 'home'] });
   };
 
+  const knownPlaces = useMemo(() => buildKnownPlaces(stops), [stops]);
+
+  /**
+   * Typing edits the form; only Search, or picking a real place, searches.
+   *
+   * After a first search the query stayed enabled, so every letter of the next
+   * name was sent as its own search ("j", "jo", "joao"...) and each one answered
+   * "no routes" while the rider was still typing.
+   */
+  const editOrigin = (value: string) => {
+    setOrigin(value);
+    if (value !== origin && !knownPlaces.has(foldStopName(value))) {
+      setSearchEnabled(false);
+    }
+  };
+  const editDestination = (value: string) => {
+    setDestination(value);
+    if (value !== destination && !knownPlaces.has(foldStopName(value))) {
+      setSearchEnabled(false);
+    }
+  };
+
   const openDirections = () => {
     if (!isOnline) {
       return;
@@ -487,6 +513,9 @@ export default function TransitScreen() {
   const canOfferWholeDay = Boolean(
     showEmptyResults && !canOfferTransfers && (search.earlierJourneysAvailable ?? 0) > 0,
   );
+  // A name the server did not recognise: "no routes between these stops" would
+  // blame the timetable for a typo, so the suggestions replace that message.
+  const suggestions = showEmptyResults ? search.suggestions : undefined;
   const showInstructions = !searchEnabled && !hasResults;
 
   return (
@@ -566,8 +595,8 @@ export default function TransitScreen() {
               // button would sit idle beside a screen that says it is searching.
               searching={search.isFetching || answerHeld}
               allowTransfers={allowTransfers}
-              onOriginChange={setOrigin}
-              onDestinationChange={setDestination}
+              onOriginChange={editOrigin}
+              onDestinationChange={editDestination}
               onDateChange={setDate}
               onTimeChange={setTime}
               onSearch={runSearch}
@@ -594,7 +623,14 @@ export default function TransitScreen() {
           {showSearching ? <SearchingState variant="journeys" date={date} /> : null}
 
           {showEmptyResults ? (
-            canOfferTransfers ? (
+            suggestions ? (
+              <DidYouMean
+                origin={origin}
+                destination={destination}
+                suggestions={suggestions}
+                onPick={applySearch}
+              />
+            ) : canOfferTransfers ? (
               <EmptyState
                 icon={Shuffle}
                 title={t('noDirectRoutesMessage', { origin, destination })}
@@ -620,6 +656,18 @@ export default function TransitScreen() {
                 onAction={isOnline ? openDirections : undefined}
               />
             )
+          ) : null}
+
+          {/* Visitors only: other in-app ways to make the trip. Renders nothing
+              for a local rider. The plain "no connection" state above already
+              has its own directions button, so the card does not repeat it. */}
+          {showEmptyResults ? (
+            <TransitAlternativesCard
+              origin={origin}
+              destination={destination}
+              directionsAlreadyOffered={!suggestions && !canOfferTransfers && !canOfferWholeDay}
+              onDirections={openDirections}
+            />
           ) : null}
 
           {/* A results view always carries one native ad. With no journeys to

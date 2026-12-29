@@ -233,6 +233,14 @@ export interface TransitJourneySearch {
   maxTransfers: number;
   transfersAvailable?: number;
   earlierJourneysAvailable?: number;
+  /** Close names for a stop the server did not recognise. Never searched for the rider. */
+  suggestions?: StopNameSuggestions;
+}
+
+/** Up to three names search accepts, best first. A side that was recognised is absent. */
+export interface StopNameSuggestions {
+  origin?: string[];
+  destination?: string[];
 }
 
 /**

@@ -425,6 +425,7 @@ export async function searchTransitJourneys(params: {
       ...(data.transfersAvailable !== undefined
         ? { transfersAvailable: data.transfersAvailable }
         : {}),
+      ...(data.suggestions ? { suggestions: data.suggestions } : {}),
     };
   } catch (error) {
     if (shouldFallBackToDirectSearch(error)) {

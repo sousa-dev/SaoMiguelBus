@@ -254,6 +254,8 @@ export function useTransitSearchWithOffline(params: {
      * no honest number — v1 offline has no time filter to distinguish against.
      */
     earlierJourneysAvailable: rawQuery.data?.earlierJourneysAvailable,
+    /** "Did you mean ...?" names, from the server only: offline has none. */
+    suggestions: rawQuery.data?.suggestions,
   };
 }
 

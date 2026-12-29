@@ -57,6 +57,16 @@ Read the exact versioned docs at https://docs.expo.dev/versions/v56.0.0/ before 
 - **Completion tracking:** AsyncStorage key `app_review_completed_at` is set when the user answers yes and native review or the store listing opens successfully. We cannot detect an actual store rating — this flag means “already sent them to review.” Blocks future automatic satisfaction prompts.
 - Store URL fallback uses bootstrap `storeUrls` from release config. Analytics: `app` / `review_prompt_requested` and `review_prompt_redirected_feedback` when consent allows.
 
+## Transit search: when it runs, and "Did you mean ...?"
+
+- Editing a stop box after a search does **not** search again until the text is a known stop or village (`lib/known-place.ts`), or the rider presses Search. Without this, every keystroke was a search and an analytics event.
+- When the API returns `suggestions` (a name it did not recognise), `DidYouMean` replaces the "no routes" message. Online only. Events: `transit` / `did_you_mean_impression`, `did_you_mean_click`.
+- **"Other ways to get around" card** (`TransitAlternativesCard`): under an empty result, for visitors only (persona `tourist`, or app language not Portuguese). It links only screens that exist in the app. Events: `transit` / `alternatives_card_impression`, `alternatives_card_click`.
+
+## Start-up language
+
+- `lib/device-locale.ts` picks the first language in the phone's own list that the app ships, and **English** when there is none. A language saved in Settings always wins.
+
 ## PDL Mini Bus maps
 
 - Stop coordinates ship in the offline bundle (`network.lines[].stops[]`: `latitude`, `longitude`, `external_id`) and on journey leg `board`/`alight` refs from `GET /api/v3/minibus/route`.
