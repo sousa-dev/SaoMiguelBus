@@ -10,6 +10,7 @@ const BUNDLE_SCRIPT_NEW =
 
 const PODFILE_POST_INSTALL_MARKER = '# @saomiguel-hub/ios-build-fixes';
 const EXCONSTANTS_FIX_MARKER = '# @saomiguel-hub/exconstants-spaces-fix';
+const DEPLOYMENT_TARGET_FIX_MARKER = '# @saomiguel-hub/xcode27-deployment-target';
 
 const EXCONSTANTS_SCRIPT_OLD =
   'bash -l -c \\"$PODS_TARGET_SRCROOT/../scripts/get-app-config-ios.sh\\"';
@@ -97,6 +98,26 @@ function patchPodfileExConstants(podfileContents) {
   return podfileContents.replace(anchor, `${anchor}${snippet}`);
 }
 
+function patchPodfileDeploymentTarget(podfileContents) {
+  if (podfileContents.includes(DEPLOYMENT_TARGET_FIX_MARKER)) {
+    return podfileContents;
+  }
+  const snippet = `${DEPLOYMENT_TARGET_FIX_MARKER}
+    installer.pods_project.targets.each do |target|
+      target.build_configurations.each do |build_configuration|
+        deployment_target = build_configuration.build_settings['IPHONEOS_DEPLOYMENT_TARGET']
+        if deployment_target.is_a?(String) && deployment_target.match?(/\\A\\d+(\\.\\d+)*\\z/) && Gem::Version.new(deployment_target) < Gem::Version.new('15.0')
+          build_configuration.build_settings['IPHONEOS_DEPLOYMENT_TARGET'] = '15.0'
+        end
+      end
+    end
+    `;
+  if (!podfileContents.includes(PODFILE_POST_INSTALL_MARKER)) {
+    throw new Error('Cannot apply Xcode 27 deployment target fix: Podfile post-install marker missing');
+  }
+  return podfileContents.replace(PODFILE_POST_INSTALL_MARKER, snippet + PODFILE_POST_INSTALL_MARKER);
+}
+
 function writeXcodeEnvLocal(iosDir, projectRoot) {
   const envLocalPath = path.join(iosDir, '.xcode.env.local');
   const nodeBinary = process.env.NODE_BINARY || process.execPath;
@@ -128,6 +149,7 @@ function withIosBuildFixes(config) {
         let podfile = fs.readFileSync(podfilePath, 'utf8');
         podfile = patchPodfile(podfile);
         podfile = patchPodfileExConstants(podfile);
+        podfile = patchPodfileDeploymentTarget(podfile);
         fs.writeFileSync(podfilePath, podfile);
       }
 

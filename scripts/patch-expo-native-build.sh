@@ -35,6 +35,11 @@ if [[ -d "${JSI}/Sources" ]]; then
     -e 's/public final class JavaScriptValue: JavaScriptType/public final class JavaScriptValue: @unchecked Sendable, JavaScriptType/' \
     "${JSI}/Sources/ExpoModulesJSI/Runtime/Values/JavaScriptValue.swift"
 
+  JS_ERROR="${JSI}/Sources/ExpoModulesJSI/Runtime/Values/JavaScriptError.swift"
+  if [[ -f "${JS_ERROR}" ]]; then
+    sed -i '' 's/^  private weak var runtime: JavaScriptRuntime?/  nonisolated(unsafe) private weak var runtime: JavaScriptRuntime?/' "${JS_ERROR}"
+  fi
+
   RUNTIME="${JSI}/Sources/ExpoModulesJSI/Runtime/JavaScriptRuntime.swift"
   if grep -q 'wholeMatch(of: /^' "${RUNTIME}" 2>/dev/null; then
     sed -i '' 's|wholeMatch(of: /^[a-zA-Z_$][a-zA-Z0-9_$]*$/)|wholeMatch(of: #/^[a-zA-Z_$][a-zA-Z0-9_$]*$/#)|' "${RUNTIME}"
